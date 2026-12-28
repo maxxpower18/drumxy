@@ -35,13 +35,12 @@ targets:
           - Info.plist
       - path: Shared
       - path: UI
-    info:
-      path: App/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maxxpower18.drumxy
         PRODUCT_NAME: DrumXY
         INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         APPLICATION_EXTENSION_API_ONLY: "NO"
@@ -65,13 +64,12 @@ targets:
           - Info.plist
       - path: Shared
       - path: UI
-    info:
-      path: Extension/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maxxpower18.drumxy.extension
         PRODUCT_NAME: DrumXYExtension
         INFOPLIST_FILE: Extension/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
         APPLICATION_EXTENSION_API_ONLY: "YES"
         SKIP_INSTALL: "YES"
     frameworks:

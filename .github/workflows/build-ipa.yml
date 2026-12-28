@@ -41,15 +41,30 @@ jobs:
       - name: Verify embedded AUv3 PlugIn and package unsigned IPA
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/DrumXY.app"
+          EXT_PLIST="$APP_PATH/PlugIns/DrumXYExtension.appex/Info.plist"
           if [ ! -d "$APP_PATH" ]; then
             echo "ERROR: DrumXY.app not found at $APP_PATH"
             exit 1
           fi
-          if [ ! -d "$APP_PATH/PlugIns/DrumXYExtension.appex" ]; then
-            echo "ERROR: Embedded AUv3 PlugIns/DrumXYExtension.appex missing!"
+          if [ ! -f "$EXT_PLIST" ]; then
+            echo "ERROR: Embedded AUv3 PlugIns/DrumXYExtension.appex/Info.plist missing!"
             ls -la "$APP_PATH"
             exit 1
           fi
+
+          echo "=== Verifying Extension Info.plist ==="
+          plutil -p "$EXT_PLIST"
+          if ! plutil -p "$EXT_PLIST" | grep -q "com.apple.AudioUnit-UI"; then
+            echo "ERROR: NSExtensionPointIdentifier (com.apple.AudioUnit-UI) missing from Extension Info.plist!"
+            exit 1
+          fi
+          if ! plutil -p "$EXT_PLIST" | grep -q "aumi"; then
+            echo "ERROR: AudioComponents type (aumi) missing from Extension Info.plist!"
+            exit 1
+          fi
+
+          echo "=== Verifying Host App Info.plist ==="
+          plutil -p "$APP_PATH/Info.plist"
 
           mkdir -p build/Payload
           cp -R "$APP_PATH" build/Payload/DrumXY.app
