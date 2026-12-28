@@ -415,7 +415,7 @@ public final class DrumXYViewModel: ObservableObject {
 
     public func setSongModeEnabled(_ enabled: Bool) {
         song.isEnabled = enabled
-        audioUnit?.setParameterValue(enabled ? 1.0 : 0.0, forAddress: DrumXYParamSongMode)
+        audioUnit?.setParameterValue(enabled ? 1.0 : 0.0, forAddress: DrumXYParamAddress.songMode.rawValue)
         rebuildAndPushTimeline()
     }
 
@@ -629,42 +629,43 @@ public final class DrumXYViewModel: ObservableObject {
     private func syncParametersToAU() {
         guard let au = audioUnit else { return }
         let m = activeSlot.macros
-        au.setParameterValue(drummerEnabled ? 1.0 : 0.0, forAddress: DrumXYParamDrummerEnabled)
-        au.setParameterValue(Float(m.xyComplexity), forAddress: DrumXYParamXYComplexity)
-        au.setParameterValue(Float(m.xyIntensity), forAddress: DrumXYParamXYIntensity)
-        au.setParameterValue(Float(m.humanize), forAddress: DrumXYParamHumanize)
-        au.setParameterValue(Float(m.swing), forAddress: DrumXYParamSwing)
-        au.setParameterValue(Float(m.fillAmount), forAddress: DrumXYParamFillAmount)
-        au.setParameterValue(Float(m.fillComplexity), forAddress: DrumXYParamFillComplexity)
-        au.setParameterValue(Float(m.ghostNotes), forAddress: DrumXYParamGhostNotes)
-        au.setParameterValue(Float(activeSlotIndex), forAddress: DrumXYParamActiveSlot)
-        au.setParameterValue(song.isEnabled ? 1.0 : 0.0, forAddress: DrumXYParamSongMode)
+        au.setParameterValue(drummerEnabled ? 1.0 : 0.0, forAddress: DrumXYParamAddress.drummerEnabled.rawValue)
+        au.setParameterValue(Float(m.xyComplexity), forAddress: DrumXYParamAddress.xyComplexity.rawValue)
+        au.setParameterValue(Float(m.xyIntensity), forAddress: DrumXYParamAddress.xyIntensity.rawValue)
+        au.setParameterValue(Float(m.humanize), forAddress: DrumXYParamAddress.humanize.rawValue)
+        au.setParameterValue(Float(m.swing), forAddress: DrumXYParamAddress.swing.rawValue)
+        au.setParameterValue(Float(m.fillAmount), forAddress: DrumXYParamAddress.fillAmount.rawValue)
+        au.setParameterValue(Float(m.fillComplexity), forAddress: DrumXYParamAddress.fillComplexity.rawValue)
+        au.setParameterValue(Float(m.ghostNotes), forAddress: DrumXYParamAddress.ghostNotes.rawValue)
+        au.setParameterValue(Float(activeSlotIndex), forAddress: DrumXYParamAddress.activeSlot.rawValue)
+        au.setParameterValue(song.isEnabled ? 1.0 : 0.0, forAddress: DrumXYParamAddress.songMode.rawValue)
     }
 
     private func handleHostParameterChange(address: AUParameterAddress, value: AUValue) {
-        switch address {
-        case DrumXYParamDrummerEnabled:
+        guard let param = DrumXYParamAddress(rawValue: address) else { return }
+        switch param {
+        case .drummerEnabled:
             drummerEnabled = value >= 0.5
-        case DrumXYParamXYComplexity:
+        case .xyComplexity:
             updateMacros { $0.xyComplexity = Double(max(0, min(1, value))) }
-        case DrumXYParamXYIntensity:
+        case .xyIntensity:
             updateMacros { $0.xyIntensity = Double(max(0, min(1, value))) }
-        case DrumXYParamHumanize:
+        case .humanize:
             updateMacros { $0.humanize = Double(max(0, min(1, value))) }
-        case DrumXYParamSwing:
+        case .swing:
             updateMacros { $0.swing = Double(max(0, min(1, value))) }
-        case DrumXYParamFillAmount:
+        case .fillAmount:
             updateMacros { $0.fillAmount = Double(max(0, min(1, value))) }
-        case DrumXYParamFillComplexity:
+        case .fillComplexity:
             updateMacros { $0.fillComplexity = Double(max(0, min(1, value))) }
-        case DrumXYParamGhostNotes:
+        case .ghostNotes:
             updateMacros { $0.ghostNotes = Double(max(0, min(1, value))) }
-        case DrumXYParamActiveSlot:
+        case .activeSlot:
             selectSlot(Int(value.rounded()))
-        case DrumXYParamSongMode:
+        case .songMode:
             song.isEnabled = value >= 0.5
             rebuildAndPushTimeline()
-        default:
+        @unknown default:
             break
         }
     }

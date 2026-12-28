@@ -9,16 +9,16 @@
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(AUParameterAddress, DrumXYParamAddress) {
-    DrumXYParamDrummerEnabled = 0,
-    DrumXYParamXYComplexity   = 1,
-    DrumXYParamXYIntensity    = 2,
-    DrumXYParamHumanize       = 3,
-    DrumXYParamSwing          = 4,
-    DrumXYParamFillAmount     = 5,
-    DrumXYParamFillComplexity = 6,
-    DrumXYParamGhostNotes     = 7,
-    DrumXYParamActiveSlot     = 8,
-    DrumXYParamSongMode       = 9
+    DrumXYParamDrummerEnabled NS_SWIFT_NAME(drummerEnabled) = 0,
+    DrumXYParamXYComplexity   NS_SWIFT_NAME(xyComplexity)   = 1,
+    DrumXYParamXYIntensity    NS_SWIFT_NAME(xyIntensity)    = 2,
+    DrumXYParamHumanize       NS_SWIFT_NAME(humanize)       = 3,
+    DrumXYParamSwing          NS_SWIFT_NAME(swing)          = 4,
+    DrumXYParamFillAmount     NS_SWIFT_NAME(fillAmount)     = 5,
+    DrumXYParamFillComplexity NS_SWIFT_NAME(fillComplexity) = 6,
+    DrumXYParamGhostNotes     NS_SWIFT_NAME(ghostNotes)     = 7,
+    DrumXYParamActiveSlot     NS_SWIFT_NAME(activeSlot)     = 8,
+    DrumXYParamSongMode       NS_SWIFT_NAME(songMode)       = 9
 };
 
 typedef struct {
