@@ -1,0 +1,711 @@
+import Foundation
+import Combine
+import SwiftUI
+
+public enum DrumXYPage: String, CaseIterable, Identifiable {
+    case drummer = "Drummer"
+    case sequencer = "Sequencer"
+    case kitMap = "Kit Map"
+    case song = "Song"
+
+    public var id: String { rawValue }
+}
+
+public enum PatternBankTab: String, CaseIterable, Identifiable {
+    case genre = "Genre (15)"
+    case drummer = "Drummer (15)"
+
+    public var id: String { rawValue }
+}
+
+/// Central reactive coordinator between SwiftUI, the PatternGenerator, PresetStore, and real-time DrumXYAudioUnit.
+@MainActor
+public final class DrumXYViewModel: ObservableObject {
+
+    // MARK: - Navigation & UI State
+    @Published public var activePage: DrumXYPage = .drummer
+    @Published public var patternBankTab: PatternBankTab = .genre
+    @Published public var showPresetSheet: Bool = false
+    @Published public var selectedKitPart: DrumPartID = .kick
+
+    // MARK: - Core Plugin State
+    @Published public var currentPresetName: String = "Arena Rock Session"
+    @Published public var drummerEnabled: Bool = true
+    @Published public var exportBarCount: Int = 4 // 4 or 8 bars (Requirement 9)
+    @Published public var activeSlotIndex: Int = 1 // Starts on Verse 1
+    @Published public var slots: [PatternSlotState] = PatternSlotState.defaultTwentySlots()
+    @Published public var song: SongArrangement = SongArrangement()
+    @Published public var kitMap: KitMap = KitMap.oneShotDefault()
+
+    // MARK: - Live Visual & Transport State
+    @Published public var previewGrid: SequencerStepGrid = .empty
+    @Published public var isPlaying: Bool = false
+    @Published public var currentStep: Int = 0
+    @Published public var currentBar: Int = 0
+    @Published public var currentTempo: Double = 120.0
+    @Published public var recentHitMask: UInt32 = 0
+    @Published public var activeSongBlockIndex: Int? = nil
+
+    // MARK: - Saved Libraries
+    @Published public var userPresets: [DrumXYPreset] = []
+    @Published public var userKitMaps: [KitMap] = []
+
+    // MARK: - Standalone Local Preview Clock (when running outside a DAW)
+    @Published public var standalonePlaying: Bool = false
+    private var standaloneTimer: Timer?
+    private var standaloneBeat: Double = 0.0
+
+    // MARK: - AudioUnit Bridge
+    public weak var audioUnit: DrumXYAudioUnit?
+    private var transportTimer: Timer?
+    private let stateCacheLock = NSLock()
+    private nonisolated(unsafe) var cachedStateJSON: Data?
+
+    public init(audioUnit: DrumXYAudioUnit? = nil) {
+        self.audioUnit = audioUnit
+        self.userPresets = PresetStore.shared.loadUserPresets()
+        self.userKitMaps = PresetStore.shared.loadUserKitMaps()
+
+        if let au = audioUnit {
+            bindAudioUnit(au)
+        }
+
+        rebuildAndPushTimeline()
+        startTransportPolling()
+    }
+
+    deinit {
+        transportTimer?.invalidate()
+        standaloneTimer?.invalidate()
+    }
+
+    public func bindAudioUnit(_ au: DrumXYAudioUnit) {
+        self.audioUnit = au
+        au.setDrummerEnabled(drummerEnabled)
+
+        au.onHostParameterChange = { [weak self] address, value in
+            Task { @MainActor [weak self] in
+                self?.handleHostParameterChange(address: address, value: value)
+            }
+        }
+
+        au.onStateRequested = { [weak self] in
+            guard let self else { return nil }
+            return self.readCachedStateJSON()
+        }
+
+        au.onStateRestored = { [weak self] data in
+            Task { @MainActor [weak self] in
+                guard let self,
+                      let restored = try? JSONDecoder().decode(DrumXYPreset.self, from: data) else { return }
+                self.applyPreset(restored)
+            }
+        }
+
+        rebuildAndPushTimeline()
+    }
+
+    // MARK: - Active Slot Helpers
+
+    public var activeSlot: PatternSlotState {
+        get {
+            let safe = max(0, min(slots.count - 1, activeSlotIndex))
+            return slots[safe]
+        }
+        set {
+            let safe = max(0, min(slots.count - 1, activeSlotIndex))
+            slots[safe] = newValue
+            syncParametersToAU()
+            rebuildAndPushTimeline()
+        }
+    }
+
+    public var currentDrummer: DrummerProfile {
+        DrummerCatalog.drummer(id: activeSlot.drummerId)
+    }
+
+    public var currentPattern: DrumPatternDefinition {
+        PatternLibrary.shared.pattern(id: activeSlot.patternId)
+    }
+
+    public var availableGenrePatterns: [DrumPatternDefinition] {
+        PatternLibrary.shared.genrePatterns(for: activeSlot.genre)
+    }
+
+    public var availableDrummerPatterns: [DrumPatternDefinition] {
+        PatternLibrary.shared.drummerPatterns(for: activeSlot.drummerId)
+    }
+
+    // MARK: - User Actions: Drummer On/Off & Slots
+
+    public func setDrummerEnabled(_ enabled: Bool) {
+        drummerEnabled = enabled
+        audioUnit?.setDrummerEnabled(enabled)
+    }
+
+    public func selectSlot(_ index: Int) {
+        let clamped = max(0, min(slots.count - 1, index))
+        activeSlotIndex = clamped
+        patternBankTab = currentPattern.isDrummerUnique ? .drummer : .genre
+        syncParametersToAU()
+        rebuildAndPushTimeline()
+    }
+
+    public func renameSlot(_ index: Int, newName: String) {
+        guard index >= 0 && index < slots.count else { return }
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        slots[index].name = String(trimmed.prefix(20))
+    }
+
+    public func copySlot(from sourceIndex: Int, to destIndex: Int) {
+        guard sourceIndex >= 0, sourceIndex < slots.count, destIndex >= 0, destIndex < slots.count else { return }
+        var copy = slots[sourceIndex]
+        let existingName = slots[destIndex].name
+        copy = PatternSlotState(
+            index: destIndex,
+            name: existingName,
+            genre: copy.genre,
+            drummerId: copy.drummerId,
+            patternId: copy.patternId,
+            macros: copy.macros,
+            variantSeed: copy.variantSeed,
+            variantCounter: copy.variantCounter,
+            mutedGroups: copy.mutedGroups,
+            customKS: copy.customKS
+        )
+        slots[destIndex] = copy
+        if destIndex == activeSlotIndex {
+            syncParametersToAU()
+            rebuildAndPushTimeline()
+        }
+    }
+
+    // MARK: - User Actions: Genre, Drummer, Pattern
+
+    public func selectGenre(_ genre: DrumGenre) {
+        var s = activeSlot
+        s.genre = genre
+        let drummers = DrummerCatalog.drummers(for: genre)
+        let firstDrummer = drummers.first!
+        s.drummerId = firstDrummer.id
+        let pat = PatternLibrary.shared.genrePatterns(for: genre).first!
+        s.patternId = pat.id
+        s.macros = pat.defaultMacros
+        s.variantSeed = 0
+        s.variantCounter = 0
+        patternBankTab = .genre
+        activeSlot = s
+    }
+
+    public func selectDrummer(_ drummer: DrummerProfile) {
+        var s = activeSlot
+        s.genre = drummer.genre
+        s.drummerId = drummer.id
+        if patternBankTab == .drummer {
+            let pat = PatternLibrary.shared.drummerPatterns(for: drummer.id).first!
+            s.patternId = pat.id
+            s.macros = pat.defaultMacros
+        } else {
+            // Keep genre pattern if valid for genre, blend drummer's default humanize/swing
+            let pat = PatternLibrary.shared.pattern(id: s.patternId)
+            if pat.genre != drummer.genre || pat.isDrummerUnique {
+                let firstGenrePat = PatternLibrary.shared.genrePatterns(for: drummer.genre).first!
+                s.patternId = firstGenrePat.id
+                s.macros = firstGenrePat.defaultMacros
+            }
+        }
+        s.variantSeed = 0
+        s.variantCounter = 0
+        activeSlot = s
+    }
+
+    public func selectPattern(_ pattern: DrumPatternDefinition) {
+        var s = activeSlot
+        s.patternId = pattern.id
+        s.macros = pattern.defaultMacros
+        s.variantSeed = 0
+        s.variantCounter = 0
+        activeSlot = s
+    }
+
+    // MARK: - User Actions: Macros, XY Pad, Reset Defaults (Requirements 2, 3, 11)
+
+    public func updateMacros(_ transform: (inout MacroSettings) -> Void) {
+        var s = activeSlot
+        transform(&s.macros)
+        activeSlot = s
+    }
+
+    public func resetAllMacrosToPatternDefault() {
+        var s = activeSlot
+        s.macros = currentPattern.defaultMacros
+        s.variantSeed = 0
+        s.variantCounter = 0
+        activeSlot = s
+    }
+
+    public func resetSingleMacro(_ keyPath: WritableKeyPath<MacroSettings, Double>) {
+        let def = currentPattern.defaultMacros
+        updateMacros { m in
+            m[keyPath: keyPath] = def[keyPath: keyPath]
+        }
+    }
+
+    public func resetXYToPatternDefault() {
+        let def = currentPattern.defaultMacros
+        updateMacros { m in
+            m.xyComplexity = def.xyComplexity
+            m.xyIntensity = def.xyIntensity
+        }
+    }
+
+    // MARK: - User Actions: Regenerate Variant (Requirement 5)
+
+    public func regeneratePatternVariant() {
+        var s = activeSlot
+        let entropy = UInt64.random(in: 1...UInt64.max)
+        s.variantSeed = (s.variantSeed == 0 ? 0xD1B54A32D192ED03 : s.variantSeed) ^ entropy
+        if s.variantSeed == 0 { s.variantSeed = 1 }
+        s.variantCounter += 1
+        activeSlot = s
+    }
+
+    public func clearPatternVariant() {
+        var s = activeSlot
+        s.variantSeed = 0
+        s.variantCounter = 0
+        activeSlot = s
+    }
+
+    // MARK: - User Actions: Part Mute Toggles (Requirement 6)
+
+    public func togglePartGroupMute(_ group: DrumPartGroup) {
+        var s = activeSlot
+        if s.mutedGroups.contains(group) {
+            s.mutedGroups.remove(group)
+        } else {
+            s.mutedGroups.insert(group)
+        }
+        activeSlot = s
+    }
+
+    public func soloPartGroup(_ group: DrumPartGroup) {
+        var s = activeSlot
+        let allCore = Set(DrumPartGroup.allCases.filter { $0.isCore })
+        let currentlySoloed = (s.mutedGroups == allCore.subtracting([group]))
+        if currentlySoloed {
+            s.mutedGroups.removeAll()
+        } else {
+            s.mutedGroups = allCore.subtracting([group])
+        }
+        activeSlot = s
+    }
+
+    // MARK: - User Actions: Custom Kick & Snare Sequencer Drawing (Requirement 4)
+
+    public func cycleCustomKickStep(_ step: Int) {
+        guard step >= 0 && step < 32 else { return }
+        var s = activeSlot
+        if !s.customKS.kickEnabled {
+            // Seed custom kick grid from current pattern so editing feels immediate and musical
+            s.customKS.kickSteps = currentPattern.kickSteps
+            s.customKS.kickEnabled = true
+        }
+        // Cycle: Off (0) -> Accent (3) -> Medium (2) -> Ghost (1) -> Off (0)
+        let cur = s.customKS.kickSteps[step]
+        let next: Int = (cur == 0) ? 3 : (cur == 3 ? 2 : (cur == 2 ? 1 : 0))
+        s.customKS.kickSteps[step] = next
+        activeSlot = s
+    }
+
+    public func setCustomKickStep(_ step: Int, level: Int) {
+        guard step >= 0 && step < 32 else { return }
+        var s = activeSlot
+        if !s.customKS.kickEnabled {
+            s.customKS.kickSteps = currentPattern.kickSteps
+            s.customKS.kickEnabled = true
+        }
+        s.customKS.kickSteps[step] = max(0, min(3, level))
+        activeSlot = s
+    }
+
+    public func cycleCustomSnareStep(_ step: Int) {
+        guard step >= 0 && step < 32 else { return }
+        var s = activeSlot
+        if !s.customKS.snareEnabled {
+            s.customKS.snareSteps = currentPattern.snareSteps
+            s.customKS.snareEnabled = true
+        }
+        let cur = s.customKS.snareSteps[step]
+        let next: Int = (cur == 0) ? 3 : (cur == 3 ? 2 : (cur == 2 ? 1 : 0))
+        s.customKS.snareSteps[step] = next
+        activeSlot = s
+    }
+
+    public func setCustomSnareStep(_ step: Int, level: Int) {
+        guard step >= 0 && step < 32 else { return }
+        var s = activeSlot
+        if !s.customKS.snareEnabled {
+            s.customKS.snareSteps = currentPattern.snareSteps
+            s.customKS.snareEnabled = true
+        }
+        s.customKS.snareSteps[step] = max(0, min(3, level))
+        activeSlot = s
+    }
+
+    public func clearCustomKickSnare() {
+        var s = activeSlot
+        s.customKS.clearAll()
+        activeSlot = s
+    }
+
+    public func toggleCustomKickLock() {
+        var s = activeSlot
+        if s.customKS.kickEnabled {
+            s.customKS.kickEnabled = false
+        } else {
+            s.customKS.kickSteps = currentPattern.kickSteps
+            s.customKS.kickEnabled = true
+        }
+        activeSlot = s
+    }
+
+    public func toggleCustomSnareLock() {
+        var s = activeSlot
+        if s.customKS.snareEnabled {
+            s.customKS.snareEnabled = false
+        } else {
+            s.customKS.snareSteps = currentPattern.snareSteps
+            s.customKS.snareEnabled = true
+        }
+        activeSlot = s
+    }
+
+    // MARK: - User Actions: Kit Map & Auditioning (Requirements 7 & 8)
+
+    public func updateKitPart(_ config: KitPartConfig) {
+        kitMap.updateConfig(config)
+        rebuildAndPushTimeline()
+    }
+
+    public func updateKitMapSettings(_ transform: (inout KitMap) -> Void) {
+        transform(&kitMap)
+        rebuildAndPushTimeline()
+    }
+
+    /// Auditions any MIDI piano key directly through the AUv3 MIDI Out into OneShot!
+    public func auditionMIDINote(_ midiNote: Int, velocity: Int = 104) {
+        let note = UInt8(max(0, min(127, midiNote)))
+        let vel = UInt8(max(1, min(127, velocity)))
+        let ch = UInt8(kitMap.midiChannel & 0x0F)
+        audioUnit?.sendAuditionNote(note, velocity: vel, channel: ch, isNoteOn: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak audioUnit] in
+            audioUnit?.sendAuditionNote(note, velocity: 0, channel: ch, isNoteOn: false)
+        }
+    }
+
+    public func auditionPart(_ part: DrumPartID) {
+        let cfg = kitMap.config(for: part)
+        let vel = Int(cfg.mappedVelocity(from: 108))
+        auditionMIDINote(cfg.midiNote, velocity: vel)
+    }
+
+    // MARK: - User Actions: Song Mode (Requirement 13)
+
+    public func setSongModeEnabled(_ enabled: Bool) {
+        song.isEnabled = enabled
+        audioUnit?.setParameterValue(enabled ? 1.0 : 0.0, forAddress: DrumXYParamSongMode)
+        rebuildAndPushTimeline()
+    }
+
+    public func addSongBlock(slotIndex: Int, bars: Int = 4) {
+        let safeIdx = max(0, min(slots.count - 1, slotIndex))
+        let role = SongSectionRole.inferred(from: slots[safeIdx].name)
+        song.blocks.append(SongBlock(slotIndex: safeIdx, bars: bars, sectionRole: role))
+        rebuildAndPushTimeline()
+    }
+
+    public func removeSongBlock(id: UUID) {
+        song.blocks.removeAll { $0.id == id }
+        rebuildAndPushTimeline()
+    }
+
+    public func moveSongBlock(id: UUID, direction: Int) {
+        guard let idx = song.blocks.firstIndex(where: { $0.id == id }) else { return }
+        let target = idx + direction
+        guard target >= 0 && target < song.blocks.count else { return }
+        song.blocks.swapAt(idx, target)
+        rebuildAndPushTimeline()
+    }
+
+    public func updateSongBlock(_ block: SongBlock) {
+        if let idx = song.blocks.firstIndex(where: { $0.id == block.id }) {
+            song.blocks[idx] = block
+            rebuildAndPushTimeline()
+        }
+    }
+
+    public func duplicateSongBlock(id: UUID) {
+        guard let idx = song.blocks.firstIndex(where: { $0.id == id }) else { return }
+        let src = song.blocks[idx]
+        let copy = SongBlock(slotIndex: src.slotIndex, bars: src.bars, sectionRole: src.sectionRole)
+        song.blocks.insert(copy, at: idx + 1)
+        rebuildAndPushTimeline()
+    }
+
+    public func toggleSongSmartTransitions() {
+        song.smartTransitions.toggle()
+        rebuildAndPushTimeline()
+    }
+
+    public func toggleSongLoop() {
+        song.loopSong.toggle()
+        rebuildAndPushTimeline()
+    }
+
+    // MARK: - MIDI Export for Drag-and-Drop (Requirement 9)
+
+    public func currentExportMIDIData() -> (data: Data, fileName: String) {
+        let bars = (exportBarCount == 8) ? 8 : 4
+        let compiled = PatternGenerator.compilePattern(slot: activeSlot, kitMap: kitMap, bars: bars, tempo: currentTempo)
+        let title = "DrumXY_\(activeSlot.name)_\(currentPattern.name)_\(bars)bars"
+        let data = MIDIFileExporter.makeMIDIFileData(events: compiled.events,
+                                                     totalBeats: compiled.totalBeats,
+                                                     tempoBPM: currentTempo,
+                                                     trackName: title)
+        return (data, title)
+    }
+
+    public func currentSongMIDIData() -> (data: Data, fileName: String) {
+        let compiled = PatternGenerator.compileSong(slots: slots, song: song, kitMap: kitMap, tempo: currentTempo)
+        let title = "DrumXY_Song_\(currentPresetName)_\(song.totalBars)bars"
+        let data = MIDIFileExporter.makeMIDIFileData(events: compiled.events,
+                                                     totalBeats: compiled.totalBeats,
+                                                     tempoBPM: currentTempo,
+                                                     trackName: title)
+        return (data, title)
+    }
+
+    // MARK: - Presets & Kit Map Save/Load (Requirement 15)
+
+    public func makeCurrentPresetSnapshot(name: String) -> DrumXYPreset {
+        DrumXYPreset(
+            name: name,
+            drummerEnabled: drummerEnabled,
+            activeSlotIndex: activeSlotIndex,
+            exportBarCount: exportBarCount,
+            slots: slots,
+            song: song,
+            kitMap: kitMap
+        )
+    }
+
+    public func saveCurrentPreset(named name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        var preset = makeCurrentPresetSnapshot(name: clean)
+        if let existing = userPresets.first(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            preset.id = existing.id
+        }
+        PresetStore.shared.saveUserPreset(preset)
+        currentPresetName = clean
+        userPresets = PresetStore.shared.loadUserPresets()
+    }
+
+    public func applyPreset(_ preset: DrumXYPreset) {
+        currentPresetName = preset.name
+        drummerEnabled = preset.drummerEnabled
+        exportBarCount = (preset.exportBarCount == 8) ? 8 : 4
+        slots = preset.slots.count == 20 ? preset.slots : PatternSlotState.defaultTwentySlots()
+        activeSlotIndex = max(0, min(slots.count - 1, preset.activeSlotIndex))
+        song = preset.song
+        kitMap = preset.kitMap
+        patternBankTab = currentPattern.isDrummerUnique ? .drummer : .genre
+        audioUnit?.setDrummerEnabled(drummerEnabled)
+        syncParametersToAU()
+        rebuildAndPushTimeline()
+    }
+
+    public func deleteUserPreset(_ preset: DrumXYPreset) {
+        PresetStore.shared.deleteUserPreset(id: preset.id)
+        userPresets = PresetStore.shared.loadUserPresets()
+    }
+
+    public func saveCurrentKitMap(named name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        var map = kitMap
+        map.name = clean
+        if let existing = userKitMaps.first(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            map.id = existing.id
+        } else {
+            map.id = UUID()
+        }
+        kitMap = map
+        PresetStore.shared.saveUserKitMap(map)
+        userKitMaps = PresetStore.shared.loadUserKitMaps()
+    }
+
+    public func applyKitMap(_ map: KitMap) {
+        kitMap = map
+        rebuildAndPushTimeline()
+    }
+
+    public func deleteUserKitMap(_ map: KitMap) {
+        PresetStore.shared.deleteUserKitMap(id: map.id)
+        userKitMaps = PresetStore.shared.loadUserKitMaps()
+    }
+
+    // MARK: - Standalone Local Transport Preview (for testing inside standalone DrumXY app)
+
+    public func toggleStandalonePreview() {
+        standalonePlaying.toggle()
+        if standalonePlaying {
+            standaloneBeat = 0.0
+            standaloneTimer?.invalidate()
+            standaloneTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.standalonePlaying else { return }
+                    let beatsPerSec = self.currentTempo / 60.0
+                    self.standaloneBeat += beatsPerSec * (1.0 / 30.0)
+                    let totalBeats = self.song.isEnabled ? Double(max(1, self.song.totalBars) * 4) : 32.0
+                    if self.standaloneBeat >= totalBeats { self.standaloneBeat = 0 }
+                    self.isPlaying = true
+                    self.currentStep = Int(floor(self.standaloneBeat.truncatingRemainder(dividingBy: 8.0) * 4.0)) & 31
+                    self.currentBar = Int(floor(self.standaloneBeat / 4.0))
+                    self.updateActiveSongBlock(forBar: self.currentBar)
+                }
+            }
+        } else {
+            standaloneTimer?.invalidate()
+            standaloneTimer = nil
+            isPlaying = false
+        }
+    }
+
+    private nonisolated func readCachedStateJSON() -> Data? {
+        stateCacheLock.lock()
+        defer { stateCacheLock.unlock() }
+        return cachedStateJSON
+    }
+
+    private func refreshCachedStateJSON() {
+        let snapshot = makeCurrentPresetSnapshot(name: currentPresetName)
+        if let encoded = try? JSONEncoder().encode(snapshot) {
+            stateCacheLock.lock()
+            cachedStateJSON = encoded
+            stateCacheLock.unlock()
+        }
+    }
+
+    // MARK: - Internal Engine Compilation & Sync
+
+    public func rebuildAndPushTimeline() {
+        refreshCachedStateJSON()
+        // Always compile the active slot preview grid for the Sequencer view
+        let patternCompiled = PatternGenerator.compilePattern(slot: activeSlot, kitMap: kitMap, bars: 8, tempo: currentTempo)
+        self.previewGrid = patternCompiled.previewGrid
+
+        let activeCompiled: CompiledTimeline
+        if song.isEnabled && !song.blocks.isEmpty {
+            activeCompiled = PatternGenerator.compileSong(slots: slots, song: song, kitMap: kitMap, tempo: currentTempo)
+        } else {
+            activeCompiled = patternCompiled
+        }
+
+        if let au = audioUnit {
+            activeCompiled.events.withUnsafeBufferPointer { buf in
+                au.updateTimelineEvents(
+                    buf.baseAddress,
+                    count: buf.count,
+                    loopLengthBeats: activeCompiled.totalBeats,
+                    loopEnabled: activeCompiled.loopEnabled
+                )
+            }
+        }
+    }
+
+    private func syncParametersToAU() {
+        guard let au = audioUnit else { return }
+        let m = activeSlot.macros
+        au.setParameterValue(drummerEnabled ? 1.0 : 0.0, forAddress: DrumXYParamDrummerEnabled)
+        au.setParameterValue(Float(m.xyComplexity), forAddress: DrumXYParamXYComplexity)
+        au.setParameterValue(Float(m.xyIntensity), forAddress: DrumXYParamXYIntensity)
+        au.setParameterValue(Float(m.humanize), forAddress: DrumXYParamHumanize)
+        au.setParameterValue(Float(m.swing), forAddress: DrumXYParamSwing)
+        au.setParameterValue(Float(m.fillAmount), forAddress: DrumXYParamFillAmount)
+        au.setParameterValue(Float(m.fillComplexity), forAddress: DrumXYParamFillComplexity)
+        au.setParameterValue(Float(m.ghostNotes), forAddress: DrumXYParamGhostNotes)
+        au.setParameterValue(Float(activeSlotIndex), forAddress: DrumXYParamActiveSlot)
+        au.setParameterValue(song.isEnabled ? 1.0 : 0.0, forAddress: DrumXYParamSongMode)
+    }
+
+    private func handleHostParameterChange(address: AUParameterAddress, value: AUValue) {
+        switch address {
+        case DrumXYParamDrummerEnabled:
+            drummerEnabled = value >= 0.5
+        case DrumXYParamXYComplexity:
+            updateMacros { $0.xyComplexity = Double(max(0, min(1, value))) }
+        case DrumXYParamXYIntensity:
+            updateMacros { $0.xyIntensity = Double(max(0, min(1, value))) }
+        case DrumXYParamHumanize:
+            updateMacros { $0.humanize = Double(max(0, min(1, value))) }
+        case DrumXYParamSwing:
+            updateMacros { $0.swing = Double(max(0, min(1, value))) }
+        case DrumXYParamFillAmount:
+            updateMacros { $0.fillAmount = Double(max(0, min(1, value))) }
+        case DrumXYParamFillComplexity:
+            updateMacros { $0.fillComplexity = Double(max(0, min(1, value))) }
+        case DrumXYParamGhostNotes:
+            updateMacros { $0.ghostNotes = Double(max(0, min(1, value))) }
+        case DrumXYParamActiveSlot:
+            selectSlot(Int(value.rounded()))
+        case DrumXYParamSongMode:
+            song.isEnabled = value >= 0.5
+            rebuildAndPushTimeline()
+        default:
+            break
+        }
+    }
+
+    private func startTransportPolling() {
+        transportTimer?.invalidate()
+        transportTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let au = self.audioUnit else { return }
+                let snap = au.transportSnapshot()
+                self.isPlaying = snap.isPlaying
+                self.currentStep = Int(snap.currentStep)
+                self.currentBar = Int(snap.currentBar)
+                if snap.tempo >= 20.0 && snap.tempo <= 400.0 {
+                    if abs(self.currentTempo - snap.tempo) > 0.5 {
+                        self.currentTempo = snap.tempo
+                    }
+                }
+                self.recentHitMask = snap.activePartMask
+                if self.song.isEnabled {
+                    self.updateActiveSongBlock(forBar: Int(snap.currentBar))
+                } else {
+                    self.activeSongBlockIndex = nil
+                }
+            }
+        }
+    }
+
+    private func updateActiveSongBlock(forBar bar: Int) {
+        guard song.isEnabled, !song.blocks.isEmpty else {
+            activeSongBlockIndex = nil
+            return
+        }
+        var acc = 0
+        for (idx, block) in song.blocks.enumerated() {
+            if bar >= acc && bar < acc + block.bars {
+                activeSongBlockIndex = idx
+                return
+            }
+            acc += block.bars
+        }
+        activeSongBlockIndex = nil
+    }
+}

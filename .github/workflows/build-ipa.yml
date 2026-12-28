@@ -1,0 +1,66 @@
+name: Build DrumXY Unsigned IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect Xcode and SDKs
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release iphoneos app and AUv3 extension
+        run: |
+          xcodebuild \
+            -project DrumXY.xcodeproj \
+            -scheme DrumXY \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Verify embedded AUv3 PlugIn and package unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/DrumXY.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: DrumXY.app not found at $APP_PATH"
+            exit 1
+          fi
+          if [ ! -d "$APP_PATH/PlugIns/DrumXYExtension.appex" ]; then
+            echo "ERROR: Embedded AUv3 PlugIns/DrumXYExtension.appex missing!"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/DrumXY.app
+          cd build
+          zip -qry DrumXY-unsigned.ipa Payload
+          ls -lh DrumXY-unsigned.ipa
+          unzip -l DrumXY-unsigned.ipa | grep -E "DrumXY\.app/|DrumXYExtension\.appex" | head -n 30
+
+      - name: Upload unsigned IPA artifact for Sideloadly
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrumXY-unsigned-ipa
+          path: build/DrumXY-unsigned.ipa
+          retention-days: 30
