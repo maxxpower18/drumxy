@@ -23,6 +23,21 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Run iOS Simulator launch & UI smoke tests
+        run: |
+          SIM_ID=$(xcrun simctl list devices available | grep -E "iPad|iPhone" | head -n 1 | grep -oE "[0-9A-F-]{36}")
+          echo "Using Simulator ID: $SIM_ID"
+          if [ -n "$SIM_ID" ]; then
+            xcodebuild \
+              -project DrumXY.xcodeproj \
+              -scheme DrumXY \
+              -configuration Debug \
+              -destination "platform=iOS Simulator,id=$SIM_ID" \
+              CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_IDENTITY="-" \
+              test
+          fi
+
       - name: Build unsigned Release iphoneos app and AUv3 extension
         run: |
           xcodebuild \
@@ -32,16 +47,19 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -derivedDataPath build/DerivedData \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Verify embedded AUv3 PlugIn and package unsigned IPA
+      - name: Verify embedded AUv3 PlugIn, Mach-O links, and package unsigned IPA
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/DrumXY.app"
-          EXT_PLIST="$APP_PATH/PlugIns/DrumXYExtension.appex/Info.plist"
+          EXT_PATH="$APP_PATH/PlugIns/DrumXYExtension.appex"
+          EXT_PLIST="$EXT_PATH/Info.plist"
           if [ ! -d "$APP_PATH" ]; then
             echo "ERROR: DrumXY.app not found at $APP_PATH"
             exit 1
@@ -51,6 +69,12 @@ jobs:
             ls -la "$APP_PATH"
             exit 1
           fi
+
+          echo "=== Verifying Mach-O architecture and linked libraries ==="
+          file "$APP_PATH/DrumXY"
+          otool -L "$APP_PATH/DrumXY"
+          file "$EXT_PATH/DrumXYExtension"
+          otool -L "$EXT_PATH/DrumXYExtension"
 
           echo "=== Verifying Extension Info.plist ==="
           plutil -p "$EXT_PLIST"

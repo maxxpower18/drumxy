@@ -95,7 +95,8 @@ public final class MIDIDragContainerView: UIView, UIDragInteractionDelegate {
     }
 
     public override var intrinsicContentSize: CGSize {
-        let textSize = (titleLabel.text as NSString?)?.size(withAttributes: [.font: titleLabel.font!]) ?? CGSize(width: 60, height: 14)
+        let font = titleLabel.font ?? UIFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+        let textSize = (titleLabel.text as NSString?)?.size(withAttributes: [.font: font]) ?? CGSize(width: 60, height: 14)
         return CGSize(width: textSize.width + 34, height: 26)
     }
 

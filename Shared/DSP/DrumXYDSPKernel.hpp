@@ -11,7 +11,7 @@
 
 namespace DrumXY {
 
-static constexpr int kMaxTimelineEvents = 16384;
+static constexpr int kMaxTimelineEvents = 8192;
 static constexpr int kActiveNoteCapacity = 64;
 static constexpr int kAuditionQueueSize = 128; // Power of 2
 

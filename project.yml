@@ -48,7 +48,6 @@ targets:
       - target: DrumXYExtension
         embed: true
         codeSign: false
-    frameworks:
       - sdk: AudioToolbox.framework
       - sdk: AVFoundation.framework
       - sdk: CoreAudioKit.framework
@@ -72,12 +71,24 @@ targets:
         GENERATE_INFOPLIST_FILE: "NO"
         APPLICATION_EXTENSION_API_ONLY: "YES"
         SKIP_INSTALL: "YES"
-    frameworks:
+    dependencies:
       - sdk: AudioToolbox.framework
       - sdk: AVFoundation.framework
       - sdk: CoreAudioKit.framework
       - sdk: CoreMIDI.framework
       - sdk: UniformTypeIdentifiers.framework
+
+  DrumXYTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: DrumXY
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maxxpower18.drumxy.tests
+        GENERATE_INFOPLIST_FILE: "YES"
 
 schemes:
   DrumXY:
@@ -85,6 +96,11 @@ schemes:
       targets:
         DrumXY: all
         DrumXYExtension: all
+        DrumXYTests: [test]
+    test:
+      config: Debug
+      targets:
+        - DrumXYTests
     run:
       config: Release
     archive:
