@@ -27,7 +27,7 @@ public struct DrummerView: View {
                         }
                         .frame(width: min(330, availableWidth * 0.36))
 
-                        // Right Column: XY Pad + Regenerate/Default + 5 Macros + Kit Part Toggles
+                        // Right Column: XY Pad + Regenerate/Default + 5 Macros + Groove/Fill + Kit Part Toggles
                         VStack(spacing: 10) {
                             HStack(alignment: .top, spacing: 10) {
                                 xyAndActionsPanel
@@ -35,6 +35,7 @@ public struct DrummerView: View {
                                 macrosPanel
                                     .frame(width: min(340, availableWidth * 0.34))
                             }
+                            grooveAndFillPanel
                             partMuteStripPanel
                             compactSequencerPreview
                         }
@@ -44,6 +45,7 @@ public struct DrummerView: View {
                     drummerSelectorPanel
                     xyAndActionsPanel
                     macrosPanel
+                    grooveAndFillPanel
                     partMuteStripPanel
                     patternBrowserPanel
                     compactSequencerPreview
@@ -383,6 +385,111 @@ public struct DrummerView: View {
                 .stroke(DrumXYTheme.hairline, lineWidth: 1)
         )
         .cornerRadius(DrumXYTheme.cornerMedium)
+    }
+
+    // MARK: - Groove Feel, Lead Hand, Subdivision, Fill Style, Crash Placement & Flams
+    private var grooveAndFillPanel: some View {
+        let s = vm.activeSlot
+        return VStack(alignment: .leading, spacing: 7) {
+            SectionHeaderLabel("Groove & Fill", trailing: "\(s.timeFeel.rawValue) · \(s.leadHand.rawValue.uppercased()) · \(s.fillType.rawValue.uppercased())")
+
+            // Row 1: Time Feel (½x / 1x / 2x), Lead Hand Override, Hand Rate
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    controlGroup(title: "TIME") {
+                        ForEach(TimeFeelMode.allCases) { mode in
+                            miniOptionPill(mode.rawValue, active: s.timeFeel == mode) {
+                                vm.setTimeFeel(mode)
+                            }
+                        }
+                    }
+
+                    controlGroup(title: "LEAD") {
+                        ForEach(LeadHandOverride.allCases) { lead in
+                            miniOptionPill(lead.rawValue.uppercased(), active: s.leadHand == lead) {
+                                vm.setLeadHand(lead)
+                            }
+                        }
+                    }
+
+                    controlGroup(title: "RATE") {
+                        ForEach(HandSubdivisionOverride.allCases) { rate in
+                            miniOptionPill(rate.rawValue.uppercased(), active: s.handRate == rate) {
+                                vm.setHandRate(rate)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle().fill(DrumXYTheme.hairline).frame(height: 1)
+
+            // Row 2: Fill Style Picker, Crash Placement, Snare Flams
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    controlGroup(title: "FILL") {
+                        ForEach(FillCharacterOverride.allCases) { ft in
+                            miniOptionPill(ft.rawValue.uppercased(), active: s.fillType == ft) {
+                                vm.setFillType(ft)
+                            }
+                        }
+                    }
+
+                    controlGroup(title: "CRASH") {
+                        ForEach(CrashPlacementMode.allCases) { cp in
+                            miniOptionPill(cp.rawValue.uppercased(), active: s.crashPlacement == cp) {
+                                vm.setCrashPlacement(cp)
+                            }
+                        }
+                    }
+
+                    controlGroup(title: "FLAMS") {
+                        miniOptionPill(s.flamsEnabled ? "ON" : "OFF", active: s.flamsEnabled) {
+                            vm.toggleFlams()
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(DrumXYTheme.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: DrumXYTheme.cornerMedium)
+                .stroke(DrumXYTheme.hairline, lineWidth: 1)
+        )
+        .cornerRadius(DrumXYTheme.cornerMedium)
+    }
+
+    private func controlGroup<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 3) {
+            Text(title)
+                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                .foregroundColor(DrumXYTheme.textMuted)
+                .padding(.trailing, 2)
+            HStack(spacing: 2) {
+                content()
+            }
+            .padding(2)
+            .background(DrumXYTheme.background)
+            .overlay(
+                RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
+                    .stroke(DrumXYTheme.hairline, lineWidth: 1)
+            )
+            .cornerRadius(DrumXYTheme.cornerSmall)
+        }
+    }
+
+    private func miniOptionPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 8.5, weight: active ? .bold : .medium, design: .monospaced))
+                .foregroundColor(active ? .white : DrumXYTheme.textSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(active ? DrumXYTheme.purple : Color.clear)
+                .cornerRadius(3)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Requirement 6: Per-Part Enable/Disable Toggles (7 Base Parts + Active Custom Slots)

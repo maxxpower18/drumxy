@@ -280,25 +280,70 @@ public struct SongModeView: View {
     @ViewBuilder
     private func transitionIndicator(from current: SongBlock, to next: SongBlock) -> some View {
         let delta = next.sectionRole.energyTier - current.sectionRole.energyTier
-        let active = vm.song.isEnabled && vm.song.smartTransitions
+        let active = vm.song.isEnabled
         let text: String = {
-            if !vm.song.smartTransitions { return "DIRECT TRANSITION" }
-            if next.sectionRole == .chorus || next.sectionRole == .solo || delta >= 1 {
-                let big = (delta >= 2) || (current.sectionRole == .preChorus && next.sectionRole == .chorus)
-                return big ? "SMART LOGIC · 4-BEAT BUILD FILL → CRASH DOWNBEAT" : "SMART LOGIC · 2-BEAT CHORUS FILL → CRASH"
+            switch current.transitionStyle {
+            case .dropStop1Beat:
+                return "DROP STOP · 1-BEAT SILENCE → CRASH DOWNBEAT"
+            case .dropStop2Beats:
+                return "DROP STOP · 2-BEAT SILENCE → CRASH DOWNBEAT"
+            case .bigFill:
+                return "BIG BUILD FILL → CRASH DOWNBEAT"
+            case .turnaround:
+                return "1-BEAT TURNAROUND FILL"
+            case .direct:
+                return "DIRECT TRANSITION"
+            case .auto:
+                if !vm.song.smartTransitions { return "AUTO · DIRECT (SMART OFF)" }
+                if next.sectionRole == .chorus || next.sectionRole == .solo || delta >= 1 {
+                    let big = (delta >= 2) || (current.sectionRole == .preChorus && next.sectionRole == .chorus)
+                    return big ? "AUTO SMART · 4-BEAT CHORUS BUILD → CRASH" : "AUTO SMART · 2-BEAT CHORUS FILL → CRASH"
+                }
+                if delta <= -1 {
+                    return "AUTO SMART · SOFT RESOLVING TURNAROUND"
+                }
+                return "AUTO SMART · PHRASE TURNAROUND"
             }
-            if delta <= -1 {
-                return "SMART LOGIC · SOFT RESOLVING TURNAROUND"
-            }
-            return "SMART LOGIC · PHRASE TURNAROUND"
         }()
 
         HStack(spacing: 6) {
             Rectangle().fill(DrumXYTheme.hairline).frame(width: 24, height: 1)
-            Text(text)
-                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                .tracking(0.6)
-                .foregroundColor(active ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
+
+            Menu {
+                ForEach(SongTransitionStyle.allCases) { style in
+                    Button {
+                        var updated = current
+                        updated.transitionStyle = style
+                        vm.updateSongBlock(updated)
+                    } label: {
+                        HStack {
+                            Text(style.rawValue)
+                            if current.transitionStyle == style {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(text)
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .tracking(0.6)
+                        .foregroundColor(active ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundColor(DrumXYTheme.purpleBright.opacity(0.8))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(current.transitionStyle == .dropStop1Beat || current.transitionStyle == .dropStop2Beats ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(current.transitionStyle == .auto ? DrumXYTheme.hairline : DrumXYTheme.purple, lineWidth: 1)
+                )
+                .cornerRadius(3)
+            }
+
             Rectangle().fill(DrumXYTheme.hairline).frame(height: 1)
         }
         .padding(.horizontal, 12)

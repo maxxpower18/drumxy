@@ -190,6 +190,7 @@ public struct SequencerView: View {
                 HStack(spacing: 14) {
                     legendDot(color: DrumXYTheme.purpleBright, text: "Editable Kick / Snare (Loud · Normal · Ghost)")
                     legendDot(color: DrumXYTheme.purple, text: "Drummer Auto Hit")
+                    legendDot(color: DrumXYTheme.purple.opacity(0.35), text: vm.activeSlot.fillType == .silentStop ? "Stop Zone" : "Fill Zone")
                     Spacer()
                     Text("\(vm.previewGrid.stepCount) STEPS · \(totalBars) BARS (16TH GRID)")
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -236,19 +237,28 @@ public struct SequencerView: View {
                 let desiredWidth = max(geo.size.width, CGFloat(stepCount) * minStepWidth)
                 ScrollView(.horizontal, showsIndicators: !isZoomedTwoBar) {
                     VStack(spacing: 6) {
-                        // Bar & Beat Ruler
+                        // Bar & Beat Ruler (marks Fill / Stop zones cleanly)
                         HStack(spacing: 2) {
                             ForEach(range, id: \.self) { step in
                                 let isPlayhead = vm.isPlaying && (vm.currentStep == step)
+                                let isFill = vm.previewGrid.fillStepIndices.contains(step)
+                                let isFillStart = isFill && !vm.previewGrid.fillStepIndices.contains(step - 1)
                                 let barNum = (step / 16) + 1
                                 let beatInBar = ((step % 16) / 4) + 1
                                 let isBarStart = (step % 16 == 0)
                                 let isBeatStart = (step % 4 == 0)
-                                let label = isBarStart ? "B\(barNum)" : (isBeatStart ? ".\(beatInBar)" : "")
+                                let label: String = {
+                                    if isFillStart { return vm.activeSlot.fillType == .silentStop ? "STOP" : "FILL" }
+                                    if isBarStart { return "B\(barNum)" }
+                                    if isBeatStart { return ".\(beatInBar)" }
+                                    return ""
+                                }()
                                 Text(label)
-                                    .font(.system(size: isBarStart ? 9.5 : 8, weight: .bold, design: .monospaced))
-                                    .foregroundColor(isPlayhead ? DrumXYTheme.purpleBright : (isBarStart ? DrumXYTheme.textPrimary : DrumXYTheme.textMuted))
+                                    .font(.system(size: isBarStart || isFillStart ? 9 : 8, weight: .bold, design: .monospaced))
+                                    .foregroundColor(isPlayhead ? .white : (isFill ? DrumXYTheme.purpleBright : (isBarStart ? DrumXYTheme.textPrimary : DrumXYTheme.textMuted)))
                                     .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(isFill ? DrumXYTheme.purple.opacity(0.18) : Color.clear)
+                                    .cornerRadius(2)
                             }
                         }
                         .frame(height: 16)
@@ -334,15 +344,16 @@ public struct SequencerView: View {
             ForEach(range, id: \.self) { step in
                 let vel = (step < steps.count) ? steps[step] : 0
                 let isPlayhead = vm.isPlaying && (vm.currentStep == step)
+                let isFill = vm.previewGrid.fillStepIndices.contains(step)
                 let isBarStart = (step % 16 == 0)
                 let isBeat = (step % 4 == 0)
 
                 ZStack(alignment: .bottom) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(isPlayhead ? DrumXYTheme.purpleTint : (isBeat ? DrumXYTheme.surfaceElevated : DrumXYTheme.background))
+                        .fill(isPlayhead ? DrumXYTheme.purple.opacity(0.32) : (isFill ? DrumXYTheme.purple.opacity(0.13) : (isBeat ? DrumXYTheme.surfaceElevated : DrumXYTheme.background)))
                         .overlay(
                             RoundedRectangle(cornerRadius: 2)
-                                .stroke(isBarStart ? DrumXYTheme.purple.opacity(0.65) : (editable ? DrumXYTheme.hairline : DrumXYTheme.hairline.opacity(0.45)),
+                                .stroke(isFill ? DrumXYTheme.purple.opacity(0.55) : (isBarStart ? DrumXYTheme.purple.opacity(0.65) : (editable ? DrumXYTheme.hairline : DrumXYTheme.hairline.opacity(0.45))),
                                         lineWidth: isBarStart ? 1.2 : 0.7)
                         )
 

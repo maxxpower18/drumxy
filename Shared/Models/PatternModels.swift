@@ -108,6 +108,71 @@ public enum SongSectionRole: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+/// Overrides the drummer's lead hand voice (Logic Session Drummer style).
+public enum LeadHandOverride: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto"
+    case hatClosed = "Clsd HH"
+    case hatOpen = "Open HH"
+    case ride = "Ride"
+    case tomLow = "Low Tom"
+
+    public var id: String { rawValue }
+}
+
+/// Overrides the drummer's lead hand rhythmic subdivision.
+public enum HandSubdivisionOverride: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto"
+    case quarter = "1/4"
+    case eighth = "1/8"
+    case sixteenth = "1/16"
+
+    public var id: String { rawValue }
+}
+
+/// Instant Half-Time / Normal / Double-Time feel multiplier.
+public enum TimeFeelMode: String, CaseIterable, Codable, Identifiable {
+    case halfTime = "½×"
+    case normal = "1×"
+    case doubleTime = "2×"
+
+    public var id: String { rawValue }
+}
+
+/// Per-slot fill orchestration character (including Silent Stop).
+public enum FillCharacterOverride: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto"
+    case snare = "Snare"
+    case tomCascade = "Toms"
+    case linearKS = "Linear"
+    case buildRoll = "Build"
+    case silentStop = "Stop"
+
+    public var id: String { rawValue }
+}
+
+/// Controls how often Crash downbeats fire.
+public enum CrashPlacementMode: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto"
+    case off = "Off"
+    case bar1 = "Bar 1"
+    case every4 = "4 Bars"
+    case every2 = "2 Bars"
+
+    public var id: String { rawValue }
+}
+
+/// Per-block exit transition behavior in Song Mode (ONLY active in Song Mode).
+public enum SongTransitionStyle: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto Smart"
+    case bigFill = "Big Fill"
+    case dropStop1Beat = "1-Beat Drop Stop"
+    case dropStop2Beats = "2-Beat Drop Stop"
+    case turnaround = "Turnaround"
+    case direct = "Direct"
+
+    public var id: String { rawValue }
+}
+
 /// One of the 20 renameable pattern slots (Requirement 12).
 public struct PatternSlotState: Codable, Equatable, Identifiable {
     public let index: Int              // 0...19
@@ -121,6 +186,12 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
     public var variantCounter: Int     // Human-readable counter (0 = ORIG, 1, 2, ...)
     public var mutedGroups: Set<DrumPartGroup>
     public var customKS: CustomKickSnareOverride
+    public var leadHand: LeadHandOverride
+    public var handRate: HandSubdivisionOverride
+    public var timeFeel: TimeFeelMode
+    public var fillType: FillCharacterOverride
+    public var crashPlacement: CrashPlacementMode
+    public var flamsEnabled: Bool
 
     public init(index: Int,
                 name: String,
@@ -131,7 +202,13 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
                 variantSeed: UInt64 = 0,
                 variantCounter: Int = 0,
                 mutedGroups: Set<DrumPartGroup> = [],
-                customKS: CustomKickSnareOverride = CustomKickSnareOverride()) {
+                customKS: CustomKickSnareOverride = CustomKickSnareOverride(),
+                leadHand: LeadHandOverride = .auto,
+                handRate: HandSubdivisionOverride = .auto,
+                timeFeel: TimeFeelMode = .normal,
+                fillType: FillCharacterOverride = .auto,
+                crashPlacement: CrashPlacementMode = .auto,
+                flamsEnabled: Bool = true) {
         self.index = index
         self.name = name
         self.genre = genre
@@ -143,6 +220,32 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
         self.variantCounter = variantCounter
         self.mutedGroups = mutedGroups
         self.customKS = customKS
+        self.leadHand = leadHand
+        self.handRate = handRate
+        self.timeFeel = timeFeel
+        self.fillType = fillType
+        self.crashPlacement = crashPlacement
+        self.flamsEnabled = flamsEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.index = try c.decode(Int.self, forKey: .index)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.genre = try c.decode(DrumGenre.self, forKey: .genre)
+        self.drummerId = try c.decode(String.self, forKey: .drummerId)
+        self.patternId = try c.decode(String.self, forKey: .patternId)
+        self.macros = try c.decode(MacroSettings.self, forKey: .macros)
+        self.variantSeed = try c.decodeIfPresent(UInt64.self, forKey: .variantSeed) ?? 0
+        self.variantCounter = try c.decodeIfPresent(Int.self, forKey: .variantCounter) ?? 0
+        self.mutedGroups = try c.decodeIfPresent(Set<DrumPartGroup>.self, forKey: .mutedGroups) ?? []
+        self.customKS = try c.decodeIfPresent(CustomKickSnareOverride.self, forKey: .customKS) ?? CustomKickSnareOverride()
+        self.leadHand = try c.decodeIfPresent(LeadHandOverride.self, forKey: .leadHand) ?? .auto
+        self.handRate = try c.decodeIfPresent(HandSubdivisionOverride.self, forKey: .handRate) ?? .auto
+        self.timeFeel = try c.decodeIfPresent(TimeFeelMode.self, forKey: .timeFeel) ?? .normal
+        self.fillType = try c.decodeIfPresent(FillCharacterOverride.self, forKey: .fillType) ?? .auto
+        self.crashPlacement = try c.decodeIfPresent(CrashPlacementMode.self, forKey: .crashPlacement) ?? .auto
+        self.flamsEnabled = try c.decodeIfPresent(Bool.self, forKey: .flamsEnabled) ?? true
     }
 
     public static func defaultTwentySlots() -> [PatternSlotState] {
@@ -194,15 +297,27 @@ public struct SongBlock: Codable, Equatable, Identifiable {
     public var slotIndex: Int       // 0...19 referencing PatternSlotState
     public var bars: Int            // 1, 2, 4, 8, 12, 16
     public var sectionRole: SongSectionRole
+    public var transitionStyle: SongTransitionStyle
 
     public init(id: UUID = UUID(),
                 slotIndex: Int,
                 bars: Int = 4,
-                sectionRole: SongSectionRole) {
+                sectionRole: SongSectionRole,
+                transitionStyle: SongTransitionStyle = .auto) {
         self.id = id
         self.slotIndex = max(0, min(19, slotIndex))
         self.bars = max(1, min(32, bars))
         self.sectionRole = sectionRole
+        self.transitionStyle = transitionStyle
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.slotIndex = try c.decode(Int.self, forKey: .slotIndex)
+        self.bars = try c.decode(Int.self, forKey: .bars)
+        self.sectionRole = try c.decode(SongSectionRole.self, forKey: .sectionRole)
+        self.transitionStyle = try c.decodeIfPresent(SongTransitionStyle.self, forKey: .transitionStyle) ?? .auto
     }
 }
 
@@ -274,6 +389,8 @@ public struct SequencerStepGrid: Equatable {
     public var stepCount: Int { barCount * 16 }
     /// Keyed by DrumPartGroup -> stepCount velocity levels (0 = off, 1...127 = hit velocity)
     public var lanes: [DrumPartGroup: [Int]]
+    /// Step indices belonging to a generated fill or silent-stop zone (highlighted in Sequencer).
+    public var fillStepIndices: Set<Int>
 
-    public static let empty = SequencerStepGrid(barCount: 4, lanes: [:])
+    public static let empty = SequencerStepGrid(barCount: 4, lanes: [:], fillStepIndices: [])
 }

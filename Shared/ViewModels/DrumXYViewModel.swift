@@ -179,7 +179,13 @@ public final class DrumXYViewModel: ObservableObject {
             variantSeed: copy.variantSeed,
             variantCounter: copy.variantCounter,
             mutedGroups: copy.mutedGroups,
-            customKS: copy.customKS
+            customKS: copy.customKS,
+            leadHand: copy.leadHand,
+            handRate: copy.handRate,
+            timeFeel: copy.timeFeel,
+            fillType: copy.fillType,
+            crashPlacement: copy.crashPlacement,
+            flamsEnabled: copy.flamsEnabled
         )
         slots[destIndex] = copy
         if destIndex == activeSlotIndex {
@@ -249,6 +255,48 @@ public final class DrumXYViewModel: ObservableObject {
         s.macros = currentPattern.defaultMacros
         s.variantSeed = 0
         s.variantCounter = 0
+        s.leadHand = .auto
+        s.handRate = .auto
+        s.timeFeel = .normal
+        s.fillType = .auto
+        s.crashPlacement = .auto
+        s.flamsEnabled = true
+        activeSlot = s
+    }
+
+    public func setLeadHand(_ mode: LeadHandOverride) {
+        var s = activeSlot
+        s.leadHand = mode
+        activeSlot = s
+    }
+
+    public func setHandRate(_ rate: HandSubdivisionOverride) {
+        var s = activeSlot
+        s.handRate = rate
+        activeSlot = s
+    }
+
+    public func setTimeFeel(_ feel: TimeFeelMode) {
+        var s = activeSlot
+        s.timeFeel = feel
+        activeSlot = s
+    }
+
+    public func setFillType(_ fillType: FillCharacterOverride) {
+        var s = activeSlot
+        s.fillType = fillType
+        activeSlot = s
+    }
+
+    public func setCrashPlacement(_ placement: CrashPlacementMode) {
+        var s = activeSlot
+        s.crashPlacement = placement
+        activeSlot = s
+    }
+
+    public func toggleFlams() {
+        var s = activeSlot
+        s.flamsEnabled.toggle()
         activeSlot = s
     }
 
@@ -470,7 +518,7 @@ public final class DrumXYViewModel: ObservableObject {
     public func duplicateSongBlock(id: UUID) {
         guard let idx = song.blocks.firstIndex(where: { $0.id == id }) else { return }
         let src = song.blocks[idx]
-        let copy = SongBlock(slotIndex: src.slotIndex, bars: src.bars, sectionRole: src.sectionRole)
+        let copy = SongBlock(slotIndex: src.slotIndex, bars: src.bars, sectionRole: src.sectionRole, transitionStyle: src.transitionStyle)
         song.blocks.insert(copy, at: idx + 1)
         rebuildAndPushTimeline()
     }

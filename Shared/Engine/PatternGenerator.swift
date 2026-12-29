@@ -51,7 +51,7 @@ public enum PatternGenerator {
         let totalBeats = Double(clampedBars) * 4.0
 
         var events: [DrumXYMIDIEvent] = []
-        events.reserveCapacity(clampedBars * 48)
+        events.reserveCapacity(clampedBars * 52)
 
         let pattern = PatternLibrary.shared.pattern(id: slot.patternId)
         let drummer = DrummerCatalog.drummer(id: slot.drummerId)
@@ -61,6 +61,7 @@ public enum PatternGenerator {
         for group in DrumPartGroup.allCases {
             gridLanes[group] = Array(repeating: 0, count: totalSteps)
         }
+        var fillStepIndices = Set<Int>()
 
         for bar in 0..<clampedBars {
             let barOriginBeat = Double(bar) * 4.0
@@ -68,7 +69,7 @@ public enum PatternGenerator {
             let isBar8 = ((bar + 1) % 8 == 0)
             let isFinalBar = (bar == clampedBars - 1)
 
-            // Determine natural fill length in beats for this bar
+            // Determine fill length in beats for this bar
             var fillBeats = 0.0
             let fillAmt = slot.macros.fillAmount
             if fillAmt > 0.04 {
@@ -82,6 +83,9 @@ public enum PatternGenerator {
                 } else if (bar % 2 == 1) && fillAmt > 0.88 {
                     fillBeats = 1.0
                 }
+            } else if slot.fillType == .silentStop && isFinalBar {
+                // Allow Silent Stop to still create a clean 1-beat drop even at low Fill Amount
+                fillBeats = 1.0
             }
 
             let barEvents = generateBar(
@@ -97,28 +101,30 @@ public enum PatternGenerator {
                 tempo: tempo,
                 fillBeats: fillBeats,
                 fillComplexityOverride: nil,
+                fillTypeOverride: nil,
                 intensityBoost: 0.0,
-                forceDownbeatCrash: (bar == 0 && slot.macros.xyIntensity > 0.52),
+                forceDownbeatCrash: false,
                 suppressDownbeatCrash: false,
                 recordToGrid: true,
-                gridLanes: &gridLanes
+                gridLanes: &gridLanes,
+                fillStepIndices: &fillStepIndices
             )
             events.append(contentsOf: barEvents)
         }
 
         events.sort { $0.beatPosition < $1.beatPosition }
-        applyHiHatChoke(&events, kitMap: kitMap)
+        applyHiHatChoke(&events)
 
         return CompiledTimeline(
             events: events,
             totalBeats: totalBeats,
             loopEnabled: true,
-            previewGrid: SequencerStepGrid(barCount: clampedBars, lanes: gridLanes)
+            previewGrid: SequencerStepGrid(barCount: clampedBars, lanes: gridLanes, fillStepIndices: fillStepIndices)
         )
     }
 
-    /// Compiles a complete Song Mode timeline with smart section-to-section fill & chorus logic (Requirement 13).
-    /// Smart transition logic ONLY runs here in Song Mode.
+    /// Compiles a complete Song Mode timeline with smart section-to-section fill, chorus crash,
+    /// and dramatic Drop Stop transitions (ONLY active in Song Mode).
     public static func compileSong(slots: [PatternSlotState],
                                    song: SongArrangement,
                                    kitMap: KitMap,
@@ -132,9 +138,10 @@ public enum PatternGenerator {
 
         let totalSongBeats = Double(max(1, song.totalBars)) * 4.0
         var events: [DrumXYMIDIEvent] = []
-        events.reserveCapacity(song.totalBars * 48)
+        events.reserveCapacity(song.totalBars * 52)
 
         var dummyGrid: [DrumPartGroup: [Int]] = [:]
+        var dummyFillSteps = Set<Int>()
         var globalBar = 0
 
         for blockIdx in 0..<song.blocks.count {
@@ -160,18 +167,22 @@ public enum PatternGenerator {
             let prevEnergy = prevBlock?.sectionRole.energyTier ?? currentEnergy
             let energyDelta = nextEnergy - currentEnergy
 
+            let prevWasDropStop = (prevBlock?.transitionStyle == .dropStop1Beat || prevBlock?.transitionStyle == .dropStop2Beats)
+            let prevWasBigFill = (prevBlock?.transitionStyle == .bigFill)
+
             let leadingIntoChorus = song.smartTransitions && (
                 nextBlock?.sectionRole == .chorus ||
                 nextBlock?.sectionRole == .solo ||
                 energyDelta >= 1
             )
             let droppingEnergy = song.smartTransitions && (energyDelta <= -1)
-            let enteringBigSection = song.smartTransitions && (
+            let enteringBigSection = (song.smartTransitions && (
                 block.sectionRole == .chorus ||
                 block.sectionRole == .solo ||
                 (currentEnergy > prevEnergy)
-            )
-            let enteringQuietSection = song.smartTransitions && (
+            )) || prevWasDropStop || prevWasBigFill
+
+            let enteringQuietSection = song.smartTransitions && !prevWasDropStop && (
                 block.sectionRole == .breakdown ||
                 (block.sectionRole == .verse && prevBlock?.sectionRole == .chorus)
             )
@@ -184,23 +195,46 @@ public enum PatternGenerator {
 
                 var fillBeats = 0.0
                 var fillComplexityOverride: Double? = nil
+                var fillTypeOverride: FillCharacterOverride? = nil
                 var intensityBoost = 0.0
 
-                if song.smartTransitions && isLastBarOfBlock {
-                    if leadingIntoChorus {
-                        let bigJump = (energyDelta >= 2) || (block.sectionRole == .preChorus && nextBlock?.sectionRole == .chorus)
-                        fillBeats = bigJump ? 4.0 : 2.0
-                        fillComplexityOverride = min(1.0, max(0.58, slot.macros.fillComplexity + (bigJump ? 0.30 : 0.20)))
-                        intensityBoost = bigJump ? 0.16 : 0.10
-                    } else if droppingEnergy {
-                        fillBeats = (slot.macros.fillAmount > 0.25) ? 1.5 : 1.0
-                        fillComplexityOverride = max(0.25, slot.macros.fillComplexity * 0.78)
-                        intensityBoost = -0.05
-                    } else if block.sectionRole == .outro && nextBlock == nil {
+                if isLastBarOfBlock {
+                    switch block.transitionStyle {
+                    case .dropStop1Beat:
+                        // Dramatic 1-beat dead silence on Beat 4 right before incoming Chorus/Drop!
+                        fillBeats = 1.0
+                        fillTypeOverride = .silentStop
+                    case .dropStop2Beats:
+                        // Dramatic 2-beat silence drop on Beats 3–4 right before incoming Chorus/Drop!
                         fillBeats = 2.0
-                        fillComplexityOverride = min(0.85, slot.macros.fillComplexity + 0.1)
-                    } else if slot.macros.fillAmount > 0.12 {
-                        fillBeats = (slot.macros.fillAmount > 0.65) ? 2.0 : 1.0
+                        fillTypeOverride = .silentStop
+                    case .bigFill:
+                        fillBeats = (energyDelta >= 2 || nextBlock?.sectionRole == .chorus) ? 4.0 : 2.0
+                        fillComplexityOverride = min(1.0, max(0.62, slot.macros.fillComplexity + 0.28))
+                        intensityBoost = 0.14
+                    case .turnaround:
+                        fillBeats = 1.0
+                        fillComplexityOverride = max(0.32, slot.macros.fillComplexity)
+                    case .direct:
+                        fillBeats = 0.0
+                    case .auto:
+                        if song.smartTransitions {
+                            if leadingIntoChorus {
+                                let bigJump = (energyDelta >= 2) || (block.sectionRole == .preChorus && nextBlock?.sectionRole == .chorus)
+                                fillBeats = bigJump ? 4.0 : 2.0
+                                fillComplexityOverride = min(1.0, max(0.58, slot.macros.fillComplexity + (bigJump ? 0.30 : 0.20)))
+                                intensityBoost = bigJump ? 0.16 : 0.10
+                            } else if droppingEnergy {
+                                fillBeats = (slot.macros.fillAmount > 0.25) ? 1.5 : 1.0
+                                fillComplexityOverride = max(0.25, slot.macros.fillComplexity * 0.78)
+                                intensityBoost = -0.05
+                            } else if block.sectionRole == .outro && nextBlock == nil {
+                                fillBeats = 2.0
+                                fillComplexityOverride = min(0.85, slot.macros.fillComplexity + 0.1)
+                            } else if slot.macros.fillAmount > 0.12 {
+                                fillBeats = (slot.macros.fillAmount > 0.65) ? 2.0 : 1.0
+                            }
+                        }
                     }
                 } else if isMidPhraseTurn && slot.macros.fillAmount > 0.24 {
                     fillBeats = (slot.macros.fillAmount > 0.80) ? 2.0 : 1.0
@@ -208,7 +242,7 @@ public enum PatternGenerator {
 
                 let forceCrash = isFirstBarOfBlock && (
                     enteringBigSection ||
-                    (globalBar == 0 && slot.macros.xyIntensity > 0.5)
+                    (globalBar == 0 && slot.macros.xyIntensity > 0.5 && slot.crashPlacement != .off)
                 )
                 let suppressCrash = isFirstBarOfBlock && enteringQuietSection
 
@@ -225,11 +259,13 @@ public enum PatternGenerator {
                     tempo: tempo,
                     fillBeats: fillBeats,
                     fillComplexityOverride: fillComplexityOverride,
+                    fillTypeOverride: fillTypeOverride,
                     intensityBoost: intensityBoost,
                     forceDownbeatCrash: forceCrash,
                     suppressDownbeatCrash: suppressCrash,
                     recordToGrid: false,
-                    gridLanes: &dummyGrid
+                    gridLanes: &dummyGrid,
+                    fillStepIndices: &dummyFillSteps
                 )
                 events.append(contentsOf: barEvents)
                 globalBar += 1
@@ -237,7 +273,7 @@ public enum PatternGenerator {
         }
 
         events.sort { $0.beatPosition < $1.beatPosition }
-        applyHiHatChoke(&events, kitMap: kitMap)
+        applyHiHatChoke(&events)
 
         return CompiledTimeline(
             events: events,
@@ -248,7 +284,7 @@ public enum PatternGenerator {
     }
 
     // MARK: - Hi-Hat Choke Post-Pass (Open Hi-Hat cleanly truncates before next Closed/Pedal hit)
-    private static func applyHiHatChoke(_ events: inout [DrumXYMIDIEvent], kitMap: KitMap) {
+    private static func applyHiHatChoke(_ events: inout [DrumXYMIDIEvent]) {
         let openIdx = DrumPartID.hatOpen.partIndex
         let closedIdx = DrumPartID.hatClosed.partIndex
         let pedalIdx = DrumPartID.hatPedal.partIndex
@@ -271,8 +307,42 @@ public enum PatternGenerator {
         }
     }
 
+    // MARK: - Right/Left Hand Natural Velocity Contour (eliminates robotic sampler machine-gunning)
+    private static func handVelocityContour(stepInBar: Int, isElectronic: Bool) -> Double {
+        let mod4 = stepInBar & 3
+        if isElectronic {
+            switch mod4 {
+            case 0: return 1.03
+            case 2: return 0.90
+            default: return 0.78
+            }
+        } else {
+            switch mod4 {
+            case 0: return 1.05  // Downbeat strong hand
+            case 2: return 0.85  // Upbeat 8th
+            case 1: return 0.64  // Weak left-hand 16th ("e")
+            default: return 0.71 // Pickup 16th ("a")
+            }
+        }
+    }
+
+    // MARK: - Time Feel Mapping (½x Half-Time, 1x Normal, 2x Double-Time)
+    private static func mappedPatternStep(barIndex: Int, stepInBar: Int, timeFeel: TimeFeelMode) -> Int? {
+        switch timeFeel {
+        case .normal:
+            return (barIndex % 2) * 16 + stepInBar
+        case .halfTime:
+            // Stretch pattern 2x across 4 bars: snare on beats 2 & 4 naturally lands on Beat 3!
+            guard stepInBar % 2 == 0 else { return nil }
+            let stretched = (barIndex % 4) * 8 + (stepInBar / 2)
+            return stretched % 32
+        case .doubleTime:
+            // Compress pattern 2x: energetic double-time punk/metal/DnB drive
+            return (stepInBar * 2) % 32
+        }
+    }
+
     // MARK: - Regenerate Variant Mutator (Requirement 5)
-    // Preserves core Kick & Snare spine; mutates primarily hats, toms, kick ghosts, and snare ghosts.
     private struct MutatedPattern {
         var kickSteps: [Int]
         var snareSteps: [Int]
@@ -281,7 +351,7 @@ public enum PatternGenerator {
         var tomFloorSteps: [Int]
         var crashSteps: [Int]
         var hatMode: HatMode
-        var hatAccentMask: [Int]     // 32 steps: 0=normal, 1=accent, 2=open/bark, 3=skip, 4=pedal
+        var hatAccentMask: [Int]
     }
 
     private static func applyRegenerateVariant(pattern: DrumPatternDefinition,
@@ -302,7 +372,6 @@ public enum PatternGenerator {
 
         var rng = SeededRNG(seed: slot.variantSeed ^ 0xA5A5F0F012345678)
 
-        // 1. Hat articulation & rhythmic variant (primary change)
         let hatRoll = rng.nextDouble()
         if hatRoll < 0.25 && hatMode == .eighth { hatMode = .eighthAccent }
         else if hatRoll < 0.45 && hatMode == .eighthAccent { hatMode = .sixteenth }
@@ -311,51 +380,36 @@ public enum PatternGenerator {
 
         for step in 0..<32 {
             let r = rng.nextDouble()
-            if step % 4 == 2 && r < 0.24 {
-                hatMask[step] = 2 // Open hat bark on offbeat
-            } else if step % 2 == 1 && r < 0.18 {
-                hatMask[step] = 1 // Subtle accent
-            } else if step % 4 == 3 && r < 0.14 {
-                hatMask[step] = 3 // Syncopated hat breath/skip
-            } else if step % 4 == 2 && r > 0.90 {
-                hatMask[step] = 4 // Pedal chick
-            }
+            if step % 4 == 2 && r < 0.24 { hatMask[step] = 2 }
+            else if step % 2 == 1 && r < 0.18 { hatMask[step] = 1 }
+            else if step % 4 == 3 && r < 0.14 { hatMask[step] = 3 }
+            else if step % 4 == 2 && r > 0.90 { hatMask[step] = 4 }
         }
 
-        // 2. Snare ghost notes ONLY (never overwrite main backbeat level 3!)
-        for step in 0..<32 {
-            if s[step] == 1 && rng.nextDouble() < 0.45 { s[step] = 0 }
+        for step in 0..<32 where s[step] == 1 {
+            if rng.nextDouble() < 0.45 { s[step] = 0 }
         }
         let ghostCandidates = [1, 3, 6, 7, 9, 11, 14, 15, 17, 19, 22, 23, 25, 27, 30, 31]
-        let ghostTargetCount = 2 + rng.nextInt(5)
-        for _ in 0..<ghostTargetCount {
+        for _ in 0..<(2 + rng.nextInt(5)) {
             let step = ghostCandidates[rng.nextInt(ghostCandidates.count)]
-            if s[step] == 0 && k[step] < 3 {
-                s[step] = 1
-            }
+            if s[step] == 0 && k[step] < 3 { s[step] = 1 }
         }
 
-        // 3. Kick ghost/pickup notes ONLY (never remove main kick level 3!)
-        for step in 0..<32 {
-            if k[step] == 1 && rng.nextDouble() < 0.50 { k[step] = 0 }
+        for step in 0..<32 where k[step] == 1 {
+            if rng.nextDouble() < 0.50 { k[step] = 0 }
         }
         let kickGhostCandidates = [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31]
-        let kickGhostCount = 1 + rng.nextInt(4)
-        for _ in 0..<kickGhostCount {
+        for _ in 0..<(1 + rng.nextInt(4)) {
             let step = kickGhostCandidates[rng.nextInt(kickGhostCandidates.count)]
-            if k[step] == 0 && s[step] < 3 {
-                k[step] = 1
-            }
+            if k[step] == 0 && s[step] < 3 { k[step] = 1 }
         }
 
-        // 4. Subtle Tom accents & turnaround embellishments
         for step in 0..<32 {
             if th[step] == 1 { th[step] = 0 }
             if tm[step] == 1 { tm[step] = 0 }
         }
         let tomSpots = [14, 15, 28, 29, 30, 31]
-        let tomCount = 1 + rng.nextInt(3)
-        for _ in 0..<tomCount {
+        for _ in 0..<(1 + rng.nextInt(3)) {
             let step = tomSpots[rng.nextInt(tomSpots.count)]
             let which = rng.nextInt(3)
             if which == 0 { th[step] = max(th[step], 2) }
@@ -380,13 +434,15 @@ public enum PatternGenerator {
                                     tempo: Double,
                                     fillBeats: Double,
                                     fillComplexityOverride: Double?,
+                                    fillTypeOverride: FillCharacterOverride?,
                                     intensityBoost: Double,
                                     forceDownbeatCrash: Bool,
                                     suppressDownbeatCrash: Bool,
                                     recordToGrid: Bool,
-                                    gridLanes: inout [DrumPartGroup: [Int]]) -> [DrumXYMIDIEvent] {
+                                    gridLanes: inout [DrumPartGroup: [Int]],
+                                    fillStepIndices: inout Set<Int>) -> [DrumXYMIDIEvent] {
         var out: [DrumXYMIDIEvent] = []
-        out.reserveCapacity(64)
+        out.reserveCapacity(68)
 
         let m = slot.macros
         let x = max(0.0, min(1.0, m.xyComplexity))
@@ -395,6 +451,8 @@ public enum PatternGenerator {
         let swingAmt = m.swing
         let humanizeAmt = m.humanize
         let fillComp = fillComplexityOverride ?? m.fillComplexity
+        let effectiveFillType = fillTypeOverride ?? slot.fillType
+        let isElectronic = pattern.genre.isElectronicLeaning
 
         let barSeed: UInt64 = slot.variantSeed
             ^ UInt64(globalBarIndex &* 2654435761)
@@ -406,8 +464,15 @@ public enum PatternGenerator {
         var fillRng = SeededRNG(seed: barSeed ^ 0xBF58476D1CE4E5B9)
 
         let fillStartStep: Int = (fillBeats > 0.05) ? max(0, 16 - Int((fillBeats * 4.0).rounded())) : 16
-        let halfIndex = barIndex % 2
         let channel = UInt8(kitMap.midiChannel & 0x0F)
+        let beatsPerMs = (tempo / 60.0) / 1000.0
+
+        // Record fill / silent-stop zone indices for Sequencer visual highlight
+        if recordToGrid && fillStartStep < 16 {
+            for s in fillStartStep..<16 {
+                fillStepIndices.insert(barIndex * 16 + s)
+            }
+        }
 
         func isPartAudible(_ part: DrumPartID) -> Bool {
             if slot.mutedGroups.contains(part.group) { return false }
@@ -420,6 +485,7 @@ public enum PatternGenerator {
                        rawVelocity: Int,
                        durationBeats: Double = 0.14,
                        applySwing: Bool = true,
+                       addFlamGrace: Bool = false,
                        recordStepIndex: Int? = nil) {
             guard isPartAudible(part) else { return }
             let cfg = kitMap.config(for: part)
@@ -438,18 +504,31 @@ public enum PatternGenerator {
 
             var vel = Double(rawVelocity)
             if humanizeAmt > 0.001 {
-                let electronicScale = pattern.genre.isElectronicLeaning ? 0.30 : 1.0
+                let electronicScale = isElectronic ? 0.30 : 1.0
                 let msJitter = (drummer.traits.timingBiasMs * 0.6 + humanizeRng.nextSigned() * 11.0 * electronicScale) * humanizeAmt
-                let beatsPerMs = (tempo / 60.0) / 1000.0
                 beatOffset += msJitter * beatsPerMs
-                vel += humanizeRng.nextSigned() * 11.0 * humanizeAmt * electronicScale
+                vel += humanizeRng.nextSigned() * 10.0 * humanizeAmt * electronicScale
             }
 
-            // Clamp safely inside [0, maxTimelineBeat - 0.002] so swung/humanized last steps are never dropped.
             let upperBeat = max(0.0, maxTimelineBeat - 0.002)
             let finalBeat = min(upperBeat, max(0.0, barOriginBeat + beatOffset))
             let clampedRawVel = max(1, min(127, Int(vel.rounded())))
             let mappedVel = cfg.mappedVelocity(from: clampedRawVel)
+
+            // Optional true 22-28ms acoustic snare flam grace note right before main hit!
+            if addFlamGrace && slot.flamsEnabled && part == .snare && finalBeat > 0.03 {
+                let flamOffsetBeats = (22.0 + humanizeRng.nextDouble() * 6.0) * beatsPerMs
+                let graceBeat = max(0.0, finalBeat - flamOffsetBeats)
+                let graceVel = cfg.mappedVelocity(from: max(18, Int(Double(clampedRawVel) * 0.44)))
+                out.append(DrumXYMIDIEvent(
+                    beatPosition: graceBeat,
+                    durationBeats: min(0.06, flamOffsetBeats),
+                    note: UInt8(cfg.midiNote & 0x7F),
+                    velocity: graceVel,
+                    channel: channel,
+                    partIndex: part.partIndex
+                ))
+            }
 
             out.append(DrumXYMIDIEvent(
                 beatPosition: finalBeat,
@@ -473,14 +552,15 @@ public enum PatternGenerator {
 
         // 1. Main groove steps (up to fillStartStep)
         for stepInBar in 0..<fillStartStep {
-            let patStep = halfIndex * 16 + stepInBar
+            let mappedStep = mappedPatternStep(barIndex: barIndex, stepInBar: stepInBar, timeFeel: slot.timeFeel)
             let customStep = (barIndex * 16 + stepInBar) % CustomKickSnareOverride.maxSteps
+            let fallbackPatStep = (barIndex % 2) * 16 + stepInBar
 
             // --- KICK ---
             let kickLevel: Int
             if slot.customKS.kickEnabled {
                 kickLevel = slot.customKS.kickSteps[customStep]
-            } else {
+            } else if let patStep = mappedStep {
                 var lvl = mutated.kickSteps[patStep]
                 if x < 0.28 && lvl == 1 { lvl = 0 }
                 if x < 0.16 && lvl == 2 && stepInBar != 0 { lvl = 0 }
@@ -491,6 +571,8 @@ public enum PatternGenerator {
                     lvl = 1
                 }
                 kickLevel = lvl
+            } else {
+                kickLevel = 0
             }
 
             if kickLevel > 0 {
@@ -502,7 +584,7 @@ public enum PatternGenerator {
             let snareLevel: Int
             if slot.customKS.snareEnabled {
                 snareLevel = slot.customKS.snareSteps[customStep]
-            } else {
+            } else if let patStep = mappedStep {
                 var lvl = mutated.snareSteps[patStep]
                 if lvl == 1 {
                     if ghostAmt < 0.08 {
@@ -520,6 +602,13 @@ public enum PatternGenerator {
                     }
                 }
                 snareLevel = lvl
+            } else {
+                // Allow gentle ghost notes on half-time off-16ths if Ghost Notes macro is high
+                if slot.timeFeel == .halfTime && ghostAmt > 0.42 && (stepInBar == 7 || stepInBar == 11 || stepInBar == 15) && grooveRng.nextDouble() < (ghostAmt - 0.35) * 0.45 {
+                    snareLevel = 1
+                } else {
+                    snareLevel = 0
+                }
             }
 
             if snareLevel > 0 {
@@ -527,17 +616,31 @@ public enum PatternGenerator {
                 if snareLevel == 3 { baseVel = 114 }
                 else if snareLevel == 2 { baseVel = 88 }
                 else { baseVel = Int(30.0 + ghostAmt * 32.0) }
-                appendHit(part: .snare, stepInBar: Double(stepInBar), rawVelocity: Int(Double(baseVel) * velScale), recordStepIndex: stepInBar)
+                // Tasteful natural snare flam on climactic backbeats in acoustic styles when intensity is high
+                let shouldFlam = (snareLevel == 3)
+                    && !isElectronic
+                    && (y > 0.72)
+                    && (stepInBar == 12 || (slot.timeFeel == .halfTime && stepInBar == 8))
+                    && (grooveRng.nextDouble() < 0.28)
+                appendHit(part: .snare,
+                          stepInBar: Double(stepInBar),
+                          rawVelocity: Int(Double(baseVel) * velScale),
+                          addFlamGrace: shouldFlam,
+                          recordStepIndex: stepInBar)
             }
 
-            // --- HATS / RIDE (strictly mapped to Closed Hi-Hat, Open Hi-Hat, Hi-Hat Pedal Closed, Ride Cymbal) ---
-            synthesizeCymbalStep(
+            // --- LEAD HAND (HATS / RIDE / LOW TOM OVERRIDE) WITH R/L VELOCITY CONTOUR ---
+            synthesizeLeadHandStep(
                 stepInBar: stepInBar,
                 hatMode: mutated.hatMode,
-                hatMask: mutated.hatAccentMask[patStep],
+                hatMask: mutated.hatAccentMask[mappedStep ?? fallbackPatStep],
+                leadHand: slot.leadHand,
+                handRate: slot.handRate,
+                timeFeel: slot.timeFeel,
                 x: x,
                 y: y,
                 velScale: velScale,
+                isElectronic: isElectronic,
                 drummer: drummer,
                 rng: &cymbalRng,
                 emit: { part, stepPos, rawVel, dur in
@@ -546,55 +649,70 @@ public enum PatternGenerator {
             )
 
             // --- BASE KIT TOMS (High Tom, Mid Tom, Low Tom) ---
-            let thLvl = mutated.tomHighSteps[patStep]
-            if thLvl > 0 && (x >= 0.22 || thLvl == 3) {
-                let v = (thLvl == 3 ? 110 : (thLvl == 2 ? 86 : 64))
-                appendHit(part: .tomHigh, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
-            }
-            let tmLvl = mutated.tomMidSteps[patStep]
-            if tmLvl > 0 && (x >= 0.22 || tmLvl == 3) {
-                let v = (tmLvl == 3 ? 110 : (tmLvl == 2 ? 86 : 64))
-                appendHit(part: .tomMid, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
-            }
-            let tfLvl = mutated.tomFloorSteps[patStep]
-            if tfLvl > 0 {
-                let v = (tfLvl == 3 ? 112 : (tfLvl == 2 ? 88 : 66))
-                appendHit(part: .tomLow, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
-            }
-
-            // --- CRASH ---
-            if stepInBar == 0 {
-                let wantsCrash = forceDownbeatCrash || (!suppressDownbeatCrash && mutated.crashSteps[patStep] > 0 && (barIndex == 0 || y > 0.70))
-                if wantsCrash {
-                    let crashVel = Int(Double(forceDownbeatCrash ? 114 : 102) * velScale)
-                    appendHit(part: .crash, stepInBar: 0.0, rawVelocity: crashVel, durationBeats: 0.5, recordStepIndex: 0)
+            if let patStep = mappedStep {
+                let thLvl = mutated.tomHighSteps[patStep]
+                if thLvl > 0 && (x >= 0.22 || thLvl == 3) {
+                    let v = (thLvl == 3 ? 110 : (thLvl == 2 ? 86 : 64))
+                    appendHit(part: .tomHigh, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
                 }
-            } else if !suppressDownbeatCrash && mutated.crashSteps[patStep] > 0 && y > 0.62 {
-                appendHit(part: .crash, stepInBar: Double(stepInBar), rawVelocity: Int(96.0 * velScale), durationBeats: 0.4, recordStepIndex: stepInBar)
+                let tmLvl = mutated.tomMidSteps[patStep]
+                if tmLvl > 0 && (x >= 0.22 || tmLvl == 3) {
+                    let v = (tmLvl == 3 ? 110 : (tmLvl == 2 ? 86 : 64))
+                    appendHit(part: .tomMid, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
+                }
+                let tfLvl = mutated.tomFloorSteps[patStep]
+                if tfLvl > 0 && slot.leadHand != .tomLow {
+                    let v = (tfLvl == 3 ? 112 : (tfLvl == 2 ? 88 : 66))
+                    appendHit(part: .tomLow, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
+                }
             }
 
-            // --- 5 FREE CUSTOM SLOTS (Percussion modes: Tambourine, Conga, Cowbell, Clap, Shaker, etc.) ---
+            // --- CRASH (Respects CrashPlacementMode + Song Mode forced chorus entry) ---
+            let crashHit = shouldFireCrash(
+                stepInBar: stepInBar,
+                barIndex: barIndex,
+                patCrashLevel: mutated.crashSteps[mappedStep ?? fallbackPatStep],
+                placement: slot.crashPlacement,
+                y: y,
+                forceDownbeatCrash: forceDownbeatCrash,
+                suppressDownbeatCrash: suppressDownbeatCrash
+            )
+            if crashHit {
+                let crashVel = Int(Double(forceDownbeatCrash ? 116 : 104) * velScale)
+                appendHit(part: .crash, stepInBar: Double(stepInBar), rawVelocity: crashVel, durationBeats: 0.5, recordStepIndex: stepInBar)
+            }
+
+            // --- 5 FREE CUSTOM SLOTS (Conga, Tambourine, Cowbell, Clap, Shaker, etc.) ---
             for customPart in DrumPartID.customParts {
                 let cfg = kitMap.config(for: customPart)
                 guard cfg.enabled && !slot.mutedGroups.contains(customPart.group) else { continue }
                 if let vel = customGrooveVelocity(mode: cfg.customGroove, stepInBar: stepInBar, barIndex: barIndex) {
-                    appendHit(part: customPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(vel) * velScale), recordStepIndex: stepInBar)
+                    let contour = handVelocityContour(stepInBar: stepInBar, isElectronic: isElectronic)
+                    appendHit(part: customPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(vel) * contour * velScale), recordStepIndex: stepInBar)
                 }
             }
         }
 
-        // 2. Stylistic Fill Generator for steps [fillStartStep..<16]
+        // 2. Stylistic Fill or Silent Stop Generator for steps [fillStartStep..<16]
         if fillStartStep < 16 {
             generateFill(
                 startStep: fillStartStep,
                 fillStyle: pattern.fillStyle,
+                fillOverride: effectiveFillType,
                 complexity: fillComp,
                 velScale: velScale,
+                isElectronic: isElectronic,
                 drummer: drummer,
                 rng: &fillRng,
-                emit: { part, stepPos, rawVel in
+                emit: { part, stepPos, rawVel, flam in
                     let idx = min(15, max(0, Int(stepPos.rounded())))
-                    appendHit(part: part, stepInBar: stepPos, rawVelocity: rawVel, durationBeats: 0.12, applySwing: true, recordStepIndex: idx)
+                    appendHit(part: part,
+                              stepInBar: stepPos,
+                              rawVelocity: rawVel,
+                              durationBeats: 0.12,
+                              applySwing: true,
+                              addFlamGrace: flam,
+                              recordStepIndex: idx)
                 }
             )
         }
@@ -602,28 +720,112 @@ public enum PatternGenerator {
         return out
     }
 
-    // MARK: - Hat / Ride Articulation Synthesis
-    private static func synthesizeCymbalStep(stepInBar: Int,
-                                             hatMode: HatMode,
-                                             hatMask: Int,
-                                             x: Double,
-                                             y: Double,
-                                             velScale: Double,
-                                             drummer: DrummerProfile,
-                                             rng: inout SeededRNG,
-                                             emit: (DrumPartID, Double, Int, Double) -> Void) {
-        if hatMask == 3 && stepInBar != 0 { return } // Regenerate syncopated breath
+    // MARK: - Crash Placement Logic
+    private static func shouldFireCrash(stepInBar: Int,
+                                        barIndex: Int,
+                                        patCrashLevel: Int,
+                                        placement: CrashPlacementMode,
+                                        y: Double,
+                                        forceDownbeatCrash: Bool,
+                                        suppressDownbeatCrash: Bool) -> Bool {
+        if stepInBar == 0 && forceDownbeatCrash { return true }
+        if stepInBar == 0 && suppressDownbeatCrash { return false }
+
+        switch placement {
+        case .off:
+            return false
+        case .bar1:
+            return (stepInBar == 0 && barIndex == 0)
+        case .every4:
+            return (stepInBar == 0 && barIndex % 4 == 0)
+        case .every2:
+            return (stepInBar == 0 && barIndex % 2 == 0)
+        case .auto:
+            if stepInBar == 0 {
+                return (barIndex == 0 && y > 0.52) || (patCrashLevel > 0 && (barIndex == 0 || y > 0.70))
+            } else {
+                return patCrashLevel > 0 && y > 0.62
+            }
+        }
+    }
+
+    // MARK: - Lead Hand Synthesis (with Lead Voice + Subdivision Overrides + R/L Hand Contour)
+    private static func synthesizeLeadHandStep(stepInBar: Int,
+                                               hatMode: HatMode,
+                                               hatMask: Int,
+                                               leadHand: LeadHandOverride,
+                                               handRate: HandSubdivisionOverride,
+                                               timeFeel: TimeFeelMode,
+                                               x: Double,
+                                               y: Double,
+                                               velScale: Double,
+                                               isElectronic: Bool,
+                                               drummer: DrummerProfile,
+                                               rng: inout SeededRNG,
+                                               emit: (DrumPartID, Double, Int, Double) -> Void) {
+        let contour = handVelocityContour(stepInBar: stepInBar, isElectronic: isElectronic)
+
+        // Explicit Lead Hand or Subdivision Override path
+        if leadHand != .auto || handRate != .auto {
+            let targetPart: DrumPartID = {
+                switch leadHand {
+                case .hatClosed: return .hatClosed
+                case .hatOpen: return .hatOpen
+                case .ride: return .ride
+                case .tomLow: return .tomLow
+                case .auto:
+                    if hatMode == .rideEighth || hatMode == .rideBellDrive || hatMode == .blastRide { return .ride }
+                    if hatMode == .looseWash || hatMode == .offbeatOpen { return .hatOpen }
+                    return .hatClosed
+                }
+            }()
+
+            let effectiveRate: HandSubdivisionOverride = {
+                if handRate != .auto { return handRate }
+                switch hatMode {
+                case .quarter, .pedalChug: return .quarter
+                case .sixteenth, .sixteenthPush, .trapRolls: return .sixteenth
+                default: return .eighth
+                }
+            }()
+
+            let shouldStrike: Bool = {
+                switch effectiveRate {
+                case .quarter: return (stepInBar % 4 == 0)
+                case .eighth, .auto: return (stepInBar % 2 == 0)
+                case .sixteenth: return true
+                }
+            }()
+
+            if shouldStrike {
+                let baseVel: Double = (targetPart == .tomLow) ? 98.0 : (targetPart == .hatOpen ? 96.0 : 94.0)
+                let dur: Double = (targetPart == .hatOpen) ? 0.34 : (targetPart == .ride ? 0.25 : 0.14)
+                let finalPart: DrumPartID = (targetPart == .hatClosed && hatMask == 2 && stepInBar % 4 == 2) ? .hatOpen : targetPart
+                emit(finalPart, Double(stepInBar), Int(baseVel * contour * velScale), finalPart == .hatOpen ? 0.32 : dur)
+            }
+            // Add subtle hi-hat pedal chick on beats 2 & 4 underneath Ride or Low Tom lead overrides
+            if (targetPart == .ride || targetPart == .tomLow) && (stepInBar == 4 || stepInBar == 12) {
+                emit(.hatPedal, Double(stepInBar), Int(66.0 * velScale), 0.12)
+            }
+            return
+        }
+
+        // Native pattern hat/ride logic (with R/L hand velocity contour)
+        if hatMask == 3 && stepInBar != 0 { return }
 
         let useRide = (hatMode == .rideEighth || hatMode == .rideBellDrive || hatMode == .blastRide)
             || (y > 0.78 && drummer.traits.ridePreference > 0.55 && hatMode != .floorTomDrive && hatMode != .trapRolls)
 
+        // In double-time feel, bump quarter/eighth patterns up slightly in energy naturally
+        let forceEighth = (timeFeel == .doubleTime && hatMode == .quarter)
+
         switch hatMode {
         case .quarter:
-            if stepInBar % 4 == 0 {
+            if stepInBar % 4 == 0 || (forceEighth && stepInBar % 2 == 0) {
                 let p: DrumPartID = useRide ? .ride : (y > 0.72 ? .hatOpen : .hatClosed)
-                emit(p, Double(stepInBar), Int(94.0 * velScale), p == .hatOpen ? 0.32 : 0.22)
+                emit(p, Double(stepInBar), Int(94.0 * contour * velScale), p == .hatOpen ? 0.32 : 0.22)
             } else if x > 0.70 && stepInBar % 2 == 0 {
-                emit(.hatClosed, Double(stepInBar), Int(66.0 * velScale), 0.14)
+                emit(.hatClosed, Double(stepInBar), Int(72.0 * contour * velScale), 0.14)
             }
 
         case .eighth:
@@ -634,29 +836,27 @@ public enum PatternGenerator {
                 else if hatMask == 4 { p = .hatPedal }
                 else if useRide { p = .ride }
                 else { p = (isDown && y > 0.76 && drummer.traits.hatOpenness > 0.55) ? .hatOpen : .hatClosed }
-                let v = isDown ? 94 : 68
-                emit(p, Double(stepInBar), Int(Double(v) * velScale), p == .hatOpen ? 0.35 : 0.14)
+                emit(p, Double(stepInBar), Int(92.0 * contour * velScale), p == .hatOpen ? 0.35 : 0.14)
             } else if x > 0.78 && (stepInBar == 7 || stepInBar == 15) {
-                emit(.hatClosed, Double(stepInBar), Int(56.0 * velScale), 0.10)
+                emit(.hatClosed, Double(stepInBar), Int(78.0 * contour * velScale), 0.10)
             }
 
         case .eighthAccent:
             if stepInBar % 2 == 0 {
                 let isDown = (stepInBar % 4 == 0)
                 let p: DrumPartID = (hatMask == 2) ? .hatOpen : (useRide ? .ride : ((isDown && y > 0.74) ? .hatOpen : .hatClosed))
-                let v = isDown ? 102 : 74
-                emit(p, Double(stepInBar), Int(Double(v) * velScale), p == .hatOpen ? 0.35 : 0.14)
+                emit(p, Double(stepInBar), Int(98.0 * contour * velScale), p == .hatOpen ? 0.35 : 0.14)
             } else if x > 0.65 && (stepInBar % 4 == 3) {
-                emit(.hatClosed, Double(stepInBar), Int(58.0 * velScale), 0.10)
+                emit(.hatClosed, Double(stepInBar), Int(80.0 * contour * velScale), 0.10)
             }
 
         case .offbeatOpen:
             if stepInBar % 4 == 2 {
                 emit(.hatOpen, Double(stepInBar), Int(98.0 * velScale), 0.34)
             } else if stepInBar % 4 == 0 && x > 0.32 {
-                emit(.hatClosed, Double(stepInBar), Int(72.0 * velScale), 0.12)
+                emit(.hatClosed, Double(stepInBar), Int(72.0 * contour * velScale), 0.12)
             } else if x > 0.62 && stepInBar % 2 == 1 {
-                emit(.hatClosed, Double(stepInBar), Int(54.0 * velScale), 0.10)
+                emit(.hatClosed, Double(stepInBar), Int(74.0 * contour * velScale), 0.10)
             }
 
         case .discoBark:
@@ -665,17 +865,15 @@ public enum PatternGenerator {
             } else if stepInBar % 4 == 0 {
                 emit(.hatPedal, Double(stepInBar), Int(76.0 * velScale), 0.12)
             } else if x > 0.45 && stepInBar % 4 == 3 {
-                emit(.hatClosed, Double(stepInBar), Int(60.0 * velScale), 0.10)
+                emit(.hatClosed, Double(stepInBar), Int(80.0 * contour * velScale), 0.10)
             }
 
         case .sixteenth:
             let densityOk = (stepInBar % 2 == 0) || (x >= 0.34)
             if densityOk {
                 let isBeat = (stepInBar % 4 == 0)
-                let isEighth = (stepInBar % 2 == 0)
                 let p: DrumPartID = (hatMask == 2 && !isBeat) ? .hatOpen : .hatClosed
-                let v = isBeat ? 92 : (isEighth ? 74 : 52)
-                emit(p, Double(stepInBar), Int(Double(v) * velScale), p == .hatOpen ? 0.28 : 0.10)
+                emit(p, Double(stepInBar), Int(90.0 * contour * velScale), p == .hatOpen ? 0.28 : 0.10)
             }
 
         case .sixteenthPush:
@@ -684,30 +882,27 @@ public enum PatternGenerator {
                 let isOffbeat = (stepInBar % 4 == 2)
                 let isOpen = (isOffbeat && (stepInBar == 14 || hatMask == 2 || y > 0.72))
                 let p: DrumPartID = isOpen ? .hatOpen : .hatClosed
-                let v = isOpen ? 98 : (stepInBar % 4 == 0 ? 88 : (stepInBar % 2 == 0 ? 76 : 54))
-                emit(p, Double(stepInBar), Int(Double(v) * velScale), isOpen ? 0.30 : 0.10)
+                let base: Double = isOpen ? 104.0 : 88.0
+                emit(p, Double(stepInBar), Int(base * contour * velScale), isOpen ? 0.30 : 0.10)
             }
 
         case .looseWash:
             if stepInBar % 2 == 0 {
                 let isDown = (stepInBar % 4 == 0)
                 let p: DrumPartID = useRide ? .ride : ((isDown || y > 0.62) ? .hatOpen : .hatClosed)
-                let v = isDown ? 104 : 84
-                emit(p, Double(stepInBar), Int(Double(v) * velScale), p == .hatOpen ? 0.32 : 0.20)
+                emit(p, Double(stepInBar), Int(102.0 * contour * velScale), p == .hatOpen ? 0.32 : 0.20)
             }
 
         case .pedalChug:
             if stepInBar % 4 == 0 {
                 emit(.hatPedal, Double(stepInBar), Int(88.0 * velScale), 0.14)
             } else if stepInBar % 4 == 2 && x > 0.38 {
-                emit(.hatClosed, Double(stepInBar), Int(72.0 * velScale), 0.14)
+                emit(.hatClosed, Double(stepInBar), Int(76.0 * contour * velScale), 0.14)
             }
 
         case .rideEighth:
             if stepInBar % 2 == 0 {
-                let isDown = (stepInBar % 4 == 0)
-                let v = isDown ? 102 : 76
-                emit(.ride, Double(stepInBar), Int(Double(v) * velScale), 0.25)
+                emit(.ride, Double(stepInBar), Int(98.0 * contour * velScale), 0.25)
                 if stepInBar == 4 || stepInBar == 12 {
                     emit(.hatPedal, Double(stepInBar), Int(64.0 * velScale), 0.10)
                 }
@@ -715,32 +910,28 @@ public enum PatternGenerator {
 
         case .rideBellDrive:
             if stepInBar % 2 == 0 {
-                let isDown = (stepInBar % 4 == 0)
-                let v = isDown ? 114 : 90
-                emit(.ride, Double(stepInBar), Int(Double(v) * velScale), 0.22)
+                emit(.ride, Double(stepInBar), Int(110.0 * contour * velScale), 0.22)
             }
 
         case .blastRide:
             if stepInBar % 2 == 0 {
-                let v = (stepInBar % 4 == 0) ? 114 : 96
-                emit(.ride, Double(stepInBar), Int(Double(v) * velScale), 0.18)
+                emit(.ride, Double(stepInBar), Int(112.0 * contour * velScale), 0.18)
             }
 
         case .floorTomDrive:
-            // Keep crisp pedal pulse underneath Low/Floor Tom grooves
             if (stepInBar == 4 || stepInBar == 12) && x > 0.25 {
                 emit(.hatPedal, Double(stepInBar), Int(74.0 * velScale), 0.12)
             }
 
         case .trapRolls:
             if stepInBar % 2 == 0 {
-                emit(.hatClosed, Double(stepInBar), Int(88.0 * velScale), 0.10)
+                emit(.hatClosed, Double(stepInBar), Int(90.0 * contour * velScale), 0.10)
             }
             if x > 0.45 && (stepInBar == 6 || stepInBar == 14 || (x > 0.72 && stepInBar == 10)) {
-                emit(.hatClosed, Double(stepInBar) + 0.5, Int(70.0 * velScale), 0.08)
-                emit(.hatClosed, Double(stepInBar) + 1.0, Int(80.0 * velScale), 0.08)
+                emit(.hatClosed, Double(stepInBar) + 0.5, Int(64.0 * velScale), 0.08)
+                emit(.hatClosed, Double(stepInBar) + 1.0, Int(82.0 * velScale), 0.08)
                 if rng.nextDouble() < x {
-                    emit(.hatClosed, Double(stepInBar) + 1.5, Int(64.0 * velScale), 0.08)
+                    emit(.hatClosed, Double(stepInBar) + 1.5, Int(60.0 * velScale), 0.08)
                 }
             } else if stepInBar == 12 && hatMask == 2 {
                 emit(.hatOpen, Double(stepInBar), Int(92.0 * velScale), 0.25)
@@ -748,19 +939,115 @@ public enum PatternGenerator {
         }
     }
 
-    // MARK: - Style-Aware Fill Generator (Full Base Kit with High, Mid & Low Toms)
+    // MARK: - Style-Aware Fill & Silent Stop Generator (with R/L Alternating Contour + Snare Flams)
     private static func generateFill(startStep: Int,
                                      fillStyle: FillStyle,
+                                     fillOverride: FillCharacterOverride,
                                      complexity: Double,
                                      velScale: Double,
+                                     isElectronic: Bool,
                                      drummer: DrummerProfile,
                                      rng: inout SeededRNG,
-                                     emit: (DrumPartID, Double, Int) -> Void) {
+                                     emit: (DrumPartID, Double, Int, Bool) -> Void) {
         let len = 16 - startStep
         guard len > 0 else { return }
 
+        // Silent Stop / Dramatic Drop: cut drums completely dead for the fill zone!
+        if fillOverride == .silentStop {
+            // For 2-beat+ stops, leave a crisp muted accent on the beat before silence (optional) — or pure silence for 1-beat Beat-4 drop!
+            return
+        }
+
+        // Helper for realistic alternating R/L hand dynamics inside fast snare & tom rolls
+        func rlHandMult(index: Int) -> Double {
+            if isElectronic { return (index % 2 == 0) ? 1.02 : 0.90 }
+            return (index % 2 == 0) ? 1.04 : 0.78
+        }
+
+        // Explicit Fill Style Overrides
+        switch fillOverride {
+        case .snare:
+            let strideVal = (complexity > 0.35) ? 1 : 2
+            var hitIdx = 0
+            for step in stride(from: startStep, to: 16, by: strideVal) {
+                let progress = Double(step - startStep) / Double(len)
+                let v = Int((72.0 + progress * 46.0) * rlHandMult(index: hitIdx) * velScale)
+                let flam = (hitIdx == 0 || step == 14) && !isElectronic
+                emit(.snare, Double(step), v, flam)
+                if complexity > 0.72 && step == 15 {
+                    emit(.snare, 15.5, Int(96.0 * velScale), false)
+                }
+                hitIdx += 1
+            }
+            if len >= 4 {
+                emit(.kick, 15.0, Int(104.0 * velScale), false)
+            }
+            return
+
+        case .tomCascade:
+            if startStep == 0 { emit(.kick, 0.0, Int(112.0 * velScale), false) }
+            let strideVal = (complexity > 0.35) ? 1 : 2
+            var hitIdx = 0
+            for step in stride(from: startStep, to: 16, by: strideVal) {
+                let progress = Double(step - startStep) / Double(len)
+                let part: DrumPartID
+                if progress < 0.20 { part = .snare }
+                else if progress < 0.48 { part = .tomHigh }
+                else if progress < 0.76 { part = .tomMid }
+                else { part = .tomLow }
+                let v = Int((82.0 + progress * 38.0) * rlHandMult(index: hitIdx) * velScale)
+                emit(part, Double(step), v, (hitIdx == 0 && part == .snare))
+                hitIdx += 1
+            }
+            if complexity > 0.55 {
+                emit(.kick, 15.0, Int(108.0 * velScale), false)
+            }
+            return
+
+        case .linearKS:
+            // Modern tight linear Kick-Snare-Tom-OpenHat pocket chops
+            var hitIdx = 0
+            for step in startStep..<16 {
+                let progress = Double(step - startStep) / Double(len)
+                let v = Int((82.0 + progress * 36.0) * rlHandMult(index: hitIdx) * velScale)
+                let slotMod = (step - startStep) % 4
+                if slotMod == 0 {
+                    emit(.snare, Double(step), v, hitIdx == 0)
+                } else if slotMod == 1 && complexity > 0.40 {
+                    emit(.tomHigh, Double(step), Int(Double(v) * 0.9), false)
+                } else if slotMod == 2 {
+                    emit(.kick, Double(step), Int(112.0 * velScale), false)
+                } else if slotMod == 3 && complexity > 0.30 {
+                    emit(step == 15 ? .snare : .tomLow, Double(step), v, false)
+                }
+                hitIdx += 1
+            }
+            return
+
+        case .buildRoll:
+            // Rising 8th -> 16th -> 32nd Snare + Kick crescendo build
+            let stepInc: Double = (complexity > 0.65) ? 0.5 : (complexity > 0.28 ? 1.0 : 2.0)
+            var s = Double(startStep)
+            var hitIdx = 0
+            while s < 15.95 {
+                let progress = (s - Double(startStep)) / Double(len)
+                let v = Int((64.0 + progress * 58.0) * rlHandMult(index: hitIdx) * velScale)
+                emit(.snare, s, v, false)
+                if abs(s - s.rounded()) < 0.01 && Int(s.rounded()) % 4 == 0 {
+                    emit(.kick, s, Int((96.0 + progress * 24.0) * velScale), false)
+                }
+                s += (progress > 0.72 && complexity > 0.50) ? 0.5 : stepInc
+                hitIdx += 1
+            }
+            return
+
+        case .auto, .silentStop:
+            break
+        }
+
+        // AUTO genre/drummer native fills (upgraded with R/L hand contour + true snare flams)
         if startStep == 0 {
-            emit(.kick, 0.0, Int(112.0 * velScale))
+            emit(.kick, 0.0, Int(112.0 * velScale), false)
         }
 
         let useTomCascade = (rng.nextDouble() < (0.38 + drummer.traits.tomFillBias * 0.52))
@@ -769,69 +1056,80 @@ public enum PatternGenerator {
         case .edmBuild:
             let stepInc: Double = (complexity > 0.68) ? 0.5 : (complexity > 0.32 ? 1.0 : 2.0)
             var s = Double(startStep)
+            var hitIdx = 0
             while s < 15.95 {
                 let progress = (s - Double(startStep)) / Double(len)
-                let v = Int((66.0 + progress * 56.0) * velScale)
-                emit(.snare, s, v)
+                let v = Int((66.0 + progress * 56.0) * rlHandMult(index: hitIdx) * velScale)
+                emit(.snare, s, v, false)
                 if Int(s) % 4 == 0 {
-                    emit(.kick, s, Int(108.0 * velScale))
+                    emit(.kick, s, Int(108.0 * velScale), false)
                 }
                 s += (progress > 0.70 && complexity > 0.55) ? 0.5 : stepInc
+                hitIdx += 1
             }
 
         case .blackMetalBlast:
+            var hitIdx = 0
             for step in startStep..<16 {
                 let progress = Double(step - startStep) / Double(len)
-                emit(.kick, Double(step), Int(114.0 * velScale))
+                emit(.kick, Double(step), Int(114.0 * velScale), false)
                 let part: DrumPartID
                 if progress < 0.35 { part = .snare }
                 else if progress < 0.58 { part = .tomHigh }
                 else if progress < 0.80 { part = .tomMid }
                 else { part = .tomLow }
-                emit(part, Double(step), Int((96.0 + progress * 24.0) * velScale))
+                let v = Int((96.0 + progress * 24.0) * rlHandMult(index: hitIdx) * velScale)
+                emit(part, Double(step), v, false)
                 if complexity > 0.62 && step >= 12 {
-                    emit(part, Double(step) + 0.5, Int(98.0 * velScale))
+                    emit(part, Double(step) + 0.5, Int(90.0 * velScale), false)
                 }
+                hitIdx += 1
             }
 
         case .heavyDoubleKick, .gothicCrescendo, .industrialStomp:
             let strideVal = (complexity > 0.40) ? 1 : 2
+            var hitIdx = 0
             for step in stride(from: startStep, to: 16, by: strideVal) {
                 let progress = Double(step - startStep) / Double(len)
-                let v = Int((88.0 + progress * 32.0) * velScale)
+                let v = Int((88.0 + progress * 32.0) * rlHandMult(index: hitIdx) * velScale)
                 if complexity > 0.55 && (step % 4 == 2 || step % 4 == 3) && progress < 0.75 {
-                    emit(.kick, Double(step), Int(114.0 * velScale))
-                    if step % 2 == 0 { emit(.tomLow, Double(step), v) }
+                    emit(.kick, Double(step), Int(114.0 * velScale), false)
+                    if step % 2 == 0 { emit(.tomLow, Double(step), v, false) }
                 } else {
                     let part: DrumPartID
                     if progress < 0.30 { part = .snare }
                     else if progress < 0.55 { part = .tomHigh }
                     else if progress < 0.78 { part = .tomMid }
                     else { part = .tomLow }
-                    emit(part, Double(step), v)
+                    emit(part, Double(step), v, (hitIdx == 0 && part == .snare))
                 }
+                hitIdx += 1
             }
             if complexity > 0.72 {
-                emit(.kick, 15.5, Int(112.0 * velScale))
+                emit(.kick, 15.5, Int(112.0 * velScale), false)
             }
 
         case .synthTomRun:
             let strideVal = (complexity > 0.48) ? 1 : 2
+            var hitIdx = 0
             for step in stride(from: startStep, to: 16, by: strideVal) {
                 let progress = Double(step - startStep) / Double(len)
                 let part: DrumPartID = progress < 0.34 ? .tomHigh : (progress < 0.67 ? .tomMid : .tomLow)
-                emit(part, Double(step), Int((94.0 + progress * 24.0) * velScale))
+                emit(part, Double(step), Int((94.0 + progress * 24.0) * rlHandMult(index: hitIdx) * velScale), false)
+                hitIdx += 1
             }
-            emit(.snare, 14.0, Int(112.0 * velScale))
+            emit(.snare, 14.0, Int(112.0 * velScale), false)
 
         default:
             let strideVal = (complexity > 0.38) ? 1 : 2
+            var hitIdx = 0
             for step in stride(from: startStep, to: 16, by: strideVal) {
                 let progress = Double(step - startStep) / Double(len)
-                let v = Int((76.0 + progress * 42.0) * velScale)
+                let v = Int((76.0 + progress * 42.0) * rlHandMult(index: hitIdx) * velScale)
 
                 if complexity > 0.58 && (step == startStep + 2 || step == 13) && rng.nextDouble() < 0.55 {
-                    emit(.kick, Double(step), Int(108.0 * velScale))
+                    emit(.kick, Double(step), Int(108.0 * velScale), false)
+                    hitIdx += 1
                     continue
                 }
 
@@ -841,18 +1139,19 @@ public enum PatternGenerator {
                     else if progress < 0.52 { part = .tomHigh }
                     else if progress < 0.76 { part = .tomMid }
                     else { part = .tomLow }
-                    emit(part, Double(step), v)
+                    emit(part, Double(step), v, (hitIdx == 0 && part == .snare))
                 } else {
                     let part: DrumPartID = (step >= 14) ? .tomLow : ((step == 12) ? .tomHigh : .snare)
-                    emit(part, Double(step), v)
+                    emit(part, Double(step), v, (hitIdx == 0 && part == .snare))
                 }
 
                 if complexity > 0.78 && step == 15 {
-                    emit(.snare, 15.5, Int(102.0 * velScale))
+                    emit(.snare, 15.5, Int(96.0 * velScale), false)
                 }
+                hitIdx += 1
             }
             if len >= 4 && complexity > 0.30 {
-                emit(.kick, 15.0, Int(104.0 * velScale))
+                emit(.kick, 15.0, Int(104.0 * velScale), false)
             }
         }
     }
