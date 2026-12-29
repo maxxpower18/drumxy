@@ -25,21 +25,21 @@ public struct KitMapView: View {
             // Scrollable Essential Kit Parts + 5 Custom Blank Slots
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 8) {
-                    SectionHeaderLabel("Essential Kit Parts (Klevgrand OneShot)", trailing: "MIN / MAX VEL · PART VOL")
+                    SectionHeaderLabel("Base Kit Parts (7)", trailing: "MIN / MAX VEL · PART VOL")
                         .padding(.horizontal, 2)
 
                     VStack(spacing: 4) {
-                        ForEach(DrumPartID.allCases.filter { !$0.isCustom }) { part in
+                        ForEach(DrumPartID.baseParts) { part in
                             kitPartRow(part: part)
                         }
                     }
 
-                    SectionHeaderLabel("Custom Assignable Slots (5)", trailing: "NAME · NOTE · GROOVE")
+                    SectionHeaderLabel("Free Custom Slots (5)", trailing: "NAME · ROLE · NOTE")
                         .padding(.top, 8)
                         .padding(.horizontal, 2)
 
                     VStack(spacing: 4) {
-                        ForEach(DrumPartID.allCases.filter { $0.isCustom }) { part in
+                        ForEach(DrumPartID.customParts) { part in
                             kitPartRow(part: part)
                         }
                     }

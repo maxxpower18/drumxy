@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Precision 2D XY Pad (Simple <-> Complex on X, Soft <-> Loud on Y) with double-tap reset (Requirements 3 & 11).
+/// Precision 2D XY Pad (Simple <-> Complex horizontally, Soft <-> Loud vertically)
+/// with cardinal edge-center labels (Logic Pro Session Drummer style) and double-tap reset.
 public struct XYPadView: View {
     @Binding public var xValue: Double
     @Binding public var yValue: Double
@@ -68,33 +69,35 @@ public struct XYPadView: View {
                     ctx.stroke(Path(ellipseIn: defRect), with: .color(DrumXYTheme.textMuted), lineWidth: 1)
                 }
 
-                // Quadrant corner labels
+                // Cardinal edge-center axis labels (Top: LOUD, Bottom: SOFT, Left: SIMPLE, Right: COMPLEX)
                 VStack {
-                    HStack {
-                        axisLabel("LOUD")
-                        Spacer()
-                        axisLabel("X:\(Int((xValue * 100).rounded())) Y:\(Int((yValue * 100).rounded()))", highlight: true)
-                    }
+                    axisLabel("LOUD")
+                        .padding(.top, 6)
                     Spacer()
-                    HStack {
-                        axisLabel("SIMPLE")
-                        Spacer()
-                        axisLabel("COMPLEX")
-                    }
+                    axisLabel("SOFT")
+                        .padding(.bottom, 6)
                 }
-                .padding(7)
                 .allowsHitTesting(false)
 
-                // Soft label on bottom-left vertical edge
-                VStack {
+                HStack {
+                    axisLabel("SIMPLE")
+                        .padding(.leading, 8)
                     Spacer()
-                    HStack {
-                        axisLabel("SOFT")
-                            .padding(.bottom, 14)
-                        Spacer()
-                    }
+                    axisLabel("COMPLEX")
+                        .padding(.trailing, 8)
                 }
-                .padding(.horizontal, 7)
+                .allowsHitTesting(false)
+
+                // Clean numeric readout in top-right corner
+                VStack {
+                    HStack {
+                        Spacer()
+                        axisLabel("X:\(Int((xValue * 100).rounded())) Y:\(Int((yValue * 100).rounded()))", highlight: true)
+                            .padding(.top, 6)
+                            .padding(.trailing, 8)
+                    }
+                    Spacer()
+                }
                 .allowsHitTesting(false)
 
                 // Active precision puck
@@ -135,6 +138,10 @@ public struct XYPadView: View {
         Text(text)
             .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
             .tracking(1.0)
-            .foregroundColor(highlight ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
+            .foregroundColor(highlight ? DrumXYTheme.purpleBright : DrumXYTheme.textSecondary)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(DrumXYTheme.background.opacity(0.75))
+            .cornerRadius(2)
     }
 }

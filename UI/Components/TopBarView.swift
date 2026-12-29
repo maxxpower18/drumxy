@@ -161,7 +161,7 @@ public struct TopBarView: View {
     private func barToggleButton(_ bars: Int) -> some View {
         let active = (vm.exportBarCount == bars)
         return Button {
-            vm.exportBarCount = bars
+            vm.setExportBarCount(bars)
         } label: {
             Text("\(bars)B")
                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))

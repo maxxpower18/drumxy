@@ -28,28 +28,46 @@ public struct MacroSettings: Codable, Equatable {
 }
 
 /// Custom user-drawn Kick & Snare step override (Requirement 4: draw Kick and Snare ONLY).
-/// Each step is 0 = Off, 1 = Ghost/Soft, 2 = Normal, 3 = Accent across 32 steps (2 bars of 16ths).
+/// Supports up to 8 full bars (128 16th-note steps): 0 = Off, 1 = Ghost, 2 = Normal, 3 = Loud/Accent.
 public struct CustomKickSnareOverride: Codable, Equatable {
+    public static let maxSteps = 128
+
     public var kickEnabled: Bool
     public var snareEnabled: Bool
-    public var kickSteps: [Int]   // count == 32
-    public var snareSteps: [Int]  // count == 32
+    public var kickSteps: [Int]   // count == 128 (8 bars x 16 steps)
+    public var snareSteps: [Int]  // count == 128 (8 bars x 16 steps)
 
     public init(kickEnabled: Bool = false,
                 snareEnabled: Bool = false,
-                kickSteps: [Int] = Array(repeating: 0, count: 32),
-                snareSteps: [Int] = Array(repeating: 0, count: 32)) {
+                kickSteps: [Int] = Array(repeating: 0, count: 128),
+                snareSteps: [Int] = Array(repeating: 0, count: 128)) {
         self.kickEnabled = kickEnabled
         self.snareEnabled = snareEnabled
-        self.kickSteps = kickSteps.count == 32 ? kickSteps : Array(repeating: 0, count: 32)
-        self.snareSteps = snareSteps.count == 32 ? snareSteps : Array(repeating: 0, count: 32)
+        self.kickSteps = Self.normalizedSteps(kickSteps)
+        self.snareSteps = Self.normalizedSteps(snareSteps)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kickEnabled = try c.decodeIfPresent(Bool.self, forKey: .kickEnabled) ?? false
+        self.snareEnabled = try c.decodeIfPresent(Bool.self, forKey: .snareEnabled) ?? false
+        let rawK = try c.decodeIfPresent([Int].self, forKey: .kickSteps) ?? []
+        let rawS = try c.decodeIfPresent([Int].self, forKey: .snareSteps) ?? []
+        self.kickSteps = Self.normalizedSteps(rawK)
+        self.snareSteps = Self.normalizedSteps(rawS)
+    }
+
+    public static func normalizedSteps(_ src: [Int]) -> [Int] {
+        if src.count == maxSteps { return src }
+        guard !src.isEmpty else { return Array(repeating: 0, count: maxSteps) }
+        return (0..<maxSteps).map { src[$0 % src.count] }
     }
 
     public mutating func clearAll() {
         kickEnabled = false
         snareEnabled = false
-        kickSteps = Array(repeating: 0, count: 32)
-        snareSteps = Array(repeating: 0, count: 32)
+        kickSteps = Array(repeating: 0, count: Self.maxSteps)
+        snareSteps = Array(repeating: 0, count: Self.maxSteps)
     }
 }
 
@@ -250,12 +268,12 @@ public struct DrumXYPreset: Codable, Equatable, Identifiable {
     }
 }
 
-/// Visual 32-step (2-bar) grid representation rendered in the Sequencer UI.
+/// Visual 4-bar (64-step) or 8-bar (128-step) grid representation rendered in the Sequencer UI.
 public struct SequencerStepGrid: Equatable {
-    /// Keyed by DrumPartGroup -> 32 velocity levels (0 = off, 1...127 = hit velocity)
+    public var barCount: Int
+    public var stepCount: Int { barCount * 16 }
+    /// Keyed by DrumPartGroup -> stepCount velocity levels (0 = off, 1...127 = hit velocity)
     public var lanes: [DrumPartGroup: [Int]]
-    /// Secondary articulation tags for hat steps (e.g. open vs closed indicator)
-    public var hatOpenSteps: Set<Int>
 
-    public static let empty = SequencerStepGrid(lanes: [:], hatOpenSteps: [])
+    public static let empty = SequencerStepGrid(barCount: 4, lanes: [:])
 }

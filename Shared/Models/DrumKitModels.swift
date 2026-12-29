@@ -1,20 +1,15 @@
 import Foundation
 
-/// Essential kit parts plus 5 user-assignable custom slots (Requirement 8).
+/// 7 core kit parts (Kick, Snare, Open Hi-Hat, Closed Hi-Hat, Hi-Hat Pedal Closed, Crash, Ride Cymbal)
+/// plus 5 user-assignable free custom slots (e.g., High/Mid/Floor Tom, Conga, Tambourine, Cowbell, Clap).
 public enum DrumPartID: String, CaseIterable, Codable, Identifiable {
     case kick
     case snare
-    case hatClosed
-    case hatTight
-    case hatHalfOpen
-    case hatPedal
     case hatOpen
-    case ride
-    case rideBell
+    case hatClosed
+    case hatPedal
     case crash
-    case tomHigh
-    case tomMid
-    case tomFloor
+    case ride
     case custom1
     case custom2
     case custom3
@@ -40,10 +35,11 @@ public enum DrumPartID: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .kick: return .kick
         case .snare: return .snare
-        case .hatClosed, .hatTight, .hatHalfOpen, .hatPedal, .hatOpen: return .hats
-        case .ride, .rideBell: return .ride
+        case .hatOpen: return .hatOpen
+        case .hatClosed: return .hatClosed
+        case .hatPedal: return .hatPedal
         case .crash: return .crash
-        case .tomHigh, .tomMid, .tomFloor: return .toms
+        case .ride: return .ride
         case .custom1: return .custom1
         case .custom2: return .custom2
         case .custom3: return .custom3
@@ -56,17 +52,11 @@ public enum DrumPartID: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .kick: return "Kick"
         case .snare: return "Snare"
-        case .hatClosed: return "Hat Closed"
-        case .hatTight: return "Hat Tight"
-        case .hatHalfOpen: return "Hat Half-Open"
-        case .hatPedal: return "Hat Pedal"
-        case .hatOpen: return "Hat Open"
-        case .ride: return "Ride"
-        case .rideBell: return "Ride Bell"
+        case .hatOpen: return "Open Hi-Hat"
+        case .hatClosed: return "Closed Hi-Hat"
+        case .hatPedal: return "Hi-Hat Pedal Closed"
         case .crash: return "Crash"
-        case .tomHigh: return "High Tom"
-        case .tomMid: return "Mid Tom"
-        case .tomFloor: return "Floor Tom"
+        case .ride: return "Ride Cymbal"
         case .custom1: return "Custom 1"
         case .custom2: return "Custom 2"
         case .custom3: return "Custom 3"
@@ -79,17 +69,11 @@ public enum DrumPartID: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .kick: return "KIK"
         case .snare: return "SNR"
-        case .hatClosed: return "HHC"
-        case .hatTight: return "HHT"
-        case .hatHalfOpen: return "HHH"
-        case .hatPedal: return "HHP"
         case .hatOpen: return "HHO"
-        case .ride: return "RID"
-        case .rideBell: return "RBL"
+        case .hatClosed: return "HHC"
+        case .hatPedal: return "HHP"
         case .crash: return "CRS"
-        case .tomHigh: return "TM1"
-        case .tomMid: return "TM2"
-        case .tomFloor: return "FLR"
+        case .ride: return "RID"
         case .custom1: return "C1"
         case .custom2: return "C2"
         case .custom3: return "C3"
@@ -102,34 +86,37 @@ public enum DrumPartID: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .kick: return 36       // C1 (C3=60)
         case .snare: return 38      // D1
-        case .hatClosed: return 42  // F#1
-        case .hatTight: return 42   // F#1 (remap in Kit Map if OneShot has dedicated tip/tight key)
-        case .hatHalfOpen: return 46 // A#1 (remap in Kit Map if OneShot has dedicated half-open key)
-        case .hatPedal: return 44   // G#1
         case .hatOpen: return 46    // A#1
-        case .ride: return 51       // D#2
-        case .rideBell: return 53   // F2
+        case .hatClosed: return 42  // F#1
+        case .hatPedal: return 44   // G#1
         case .crash: return 49      // C#2
-        case .tomHigh: return 48    // C2
-        case .tomMid: return 45     // A1
-        case .tomFloor: return 41   // F1
-        case .custom1: return 39    // D#1 (e.g., Clap / Perc)
-        case .custom2: return 54    // F#2 (e.g., Tambourine)
-        case .custom3: return 56    // G#2 (e.g., Cowbell)
-        case .custom4: return 63    // D#3 (e.g., Conga Hi)
-        case .custom5: return 70    // A#3 (e.g., Shaker)
+        case .ride: return 51       // D#2
+        case .custom1: return 48    // C2 (e.g. High Tom / Clap / Perc)
+        case .custom2: return 45    // A1 (e.g. Mid Tom / Tambourine)
+        case .custom3: return 41    // F1 (e.g. Floor Tom / Cowbell)
+        case .custom4: return 63    // D#3 (e.g. Conga)
+        case .custom5: return 70    // A#3 (e.g. Shaker)
         }
+    }
+
+    public static var baseParts: [DrumPartID] {
+        [.kick, .snare, .hatOpen, .hatClosed, .hatPedal, .crash, .ride]
+    }
+
+    public static var customParts: [DrumPartID] {
+        [.custom1, .custom2, .custom3, .custom4, .custom5]
     }
 }
 
-/// High-level kit part mute groups (Requirement 6: turn off any drum part cleanly).
+/// Kit part mute groups for the main view mute/solo strip and sequencer lanes.
 public enum DrumPartGroup: String, CaseIterable, Codable, Identifiable {
     case kick
     case snare
-    case hats
-    case ride
+    case hatOpen
+    case hatClosed
+    case hatPedal
     case crash
-    case toms
+    case ride
     case custom1
     case custom2
     case custom3
@@ -140,7 +127,7 @@ public enum DrumPartGroup: String, CaseIterable, Codable, Identifiable {
 
     public var isCore: Bool {
         switch self {
-        case .kick, .snare, .hats, .ride, .crash, .toms:
+        case .kick, .snare, .hatOpen, .hatClosed, .hatPedal, .crash, .ride:
             return true
         default:
             return false
@@ -151,10 +138,11 @@ public enum DrumPartGroup: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .kick: return "Kick"
         case .snare: return "Snare"
-        case .hats: return "Hats"
-        case .ride: return "Ride"
+        case .hatOpen: return "Open Hat"
+        case .hatClosed: return "Closed Hat"
+        case .hatPedal: return "Pedal Hat"
         case .crash: return "Crash"
-        case .toms: return "Toms"
+        case .ride: return "Ride"
         case .custom1: return "Custom 1"
         case .custom2: return "Custom 2"
         case .custom3: return "Custom 3"
@@ -167,10 +155,11 @@ public enum DrumPartGroup: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .kick: return "KICK"
         case .snare: return "SNARE"
-        case .hats: return "HATS"
-        case .ride: return "RIDE"
+        case .hatOpen: return "OPEN HH"
+        case .hatClosed: return "CLSD HH"
+        case .hatPedal: return "PDL HH"
         case .crash: return "CRASH"
-        case .toms: return "TOMS"
+        case .ride: return "RIDE"
         case .custom1: return "C1"
         case .custom2: return "C2"
         case .custom3: return "C3"
@@ -180,9 +169,12 @@ public enum DrumPartGroup: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// Rhythmic mode for the 5 user-assignable custom kit slots (e.g. Tambourine, Conga, Cowbell).
+/// Rhythmic role for the 5 user-assignable free custom slots (toms, conga, tambourine, cowbell, clap, etc.).
 public enum CustomPartGrooveMode: String, CaseIterable, Codable, Identifiable {
     case off = "Off"
+    case tomHigh = "High Tom (Pattern/Fills)"
+    case tomMid = "Mid Tom (Pattern/Fills)"
+    case tomFloor = "Floor Tom (Pattern/Fills)"
     case quarter = "1/4 Pulse"
     case eighth = "1/8 Drive"
     case sixteenth = "1/16 Shaker"
@@ -284,31 +276,39 @@ public struct KitMap: Codable, Equatable, Identifiable {
     public static func oneShotDefault() -> KitMap {
         let parts = DrumPartID.allCases.map { part -> KitPartConfig in
             switch part {
-            case .hatClosed, .hatTight:
+            case .hatClosed:
                 return KitPartConfig(part: part, minVelocity: 24, maxVelocity: 118, volume: 0.95)
-            case .hatHalfOpen, .hatOpen:
-                return KitPartConfig(part: part, minVelocity: 30, maxVelocity: 115, volume: 0.90)
+            case .hatOpen:
+                return KitPartConfig(part: part, minVelocity: 30, maxVelocity: 114, volume: 0.90)
+            case .hatPedal:
+                return KitPartConfig(part: part, minVelocity: 24, maxVelocity: 110, volume: 0.90)
             case .crash:
                 return KitPartConfig(part: part, minVelocity: 40, maxVelocity: 112, volume: 0.88)
+            case .ride:
+                return KitPartConfig(part: part, minVelocity: 28, maxVelocity: 116, volume: 0.94)
             case .kick, .snare:
                 return KitPartConfig(part: part, minVelocity: 22, maxVelocity: 127, volume: 1.0)
             default:
                 return KitPartConfig(part: part)
             }
         }
-        return KitMap(name: "OneShot Acoustic (GM)", midiChannel: 0, middleCIsC3: true, parts: parts)
+        return KitMap(name: "OneShot Essential (7 + 5)", midiChannel: 0, middleCIsC3: true, parts: parts)
     }
 
-    public static func oneShotExtendedHats() -> KitMap {
+    public static func oneShotWithToms() -> KitMap {
         var map = oneShotDefault()
-        map.name = "OneShot Extended Hats"
-        var tight = map.config(for: .hatTight)
-        tight.midiNote = 22
-        map.updateConfig(tight)
+        map.name = "OneShot Acoustic + Toms"
+        var c1 = map.config(for: .custom1)
+        c1.customName = "High Tom"; c1.midiNote = 48; c1.enabled = true; c1.customGroove = .tomHigh
+        map.updateConfig(c1)
 
-        var halfOpen = map.config(for: .hatHalfOpen)
-        halfOpen.midiNote = 26
-        map.updateConfig(halfOpen)
+        var c2 = map.config(for: .custom2)
+        c2.customName = "Mid Tom"; c2.midiNote = 45; c2.enabled = true; c2.customGroove = .tomMid
+        map.updateConfig(c2)
+
+        var c3 = map.config(for: .custom3)
+        c3.customName = "Floor Tom"; c3.midiNote = 41; c3.enabled = true; c3.customGroove = .tomFloor
+        map.updateConfig(c3)
         return map
     }
 
@@ -324,7 +324,7 @@ public struct KitMap: Codable, Equatable, Identifiable {
             case .snare:
                 map.parts[idx].minVelocity = 60
                 map.parts[idx].maxVelocity = 124
-            case .hatClosed, .hatTight, .hatOpen, .hatHalfOpen:
+            case .hatClosed, .hatOpen, .hatPedal:
                 map.parts[idx].minVelocity = 35
                 map.parts[idx].maxVelocity = 110
                 map.parts[idx].volume = 0.85
@@ -342,7 +342,7 @@ public struct KitMap: Codable, Equatable, Identifiable {
 
     public static let factoryKitMaps: [KitMap] = [
         oneShotDefault(),
-        oneShotExtendedHats(),
+        oneShotWithToms(),
         oneShotElectronic()
     ]
 }

@@ -385,13 +385,18 @@ public struct DrummerView: View {
         .cornerRadius(DrumXYTheme.cornerMedium)
     }
 
-    // MARK: - Requirement 6: Per-Part Enable/Disable Toggles (Tap = Mute, Long-Press = Solo)
+    // MARK: - Requirement 6: Per-Part Enable/Disable Toggles (7 Base Parts + Active Custom Slots)
     private var partMuteStripPanel: some View {
-        let activeCustoms = [DrumPartID.custom1, .custom2, .custom3, .custom4, .custom5]
+        let activeCustoms = DrumPartID.customParts
             .filter { vm.kitMap.config(for: $0).enabled && vm.kitMap.config(for: $0).customGroove != .off }
         let groups: [(DrumPartGroup, String)] = [
-            (.kick, "KICK"), (.snare, "SNARE"), (.hats, "HATS"),
-            (.ride, "RIDE"), (.crash, "CRASH"), (.toms, "TOMS")
+            (.kick, "KICK"),
+            (.snare, "SNARE"),
+            (.hatOpen, "OPEN HH"),
+            (.hatClosed, "CLSD HH"),
+            (.hatPedal, "PDL HH"),
+            (.crash, "CRASH"),
+            (.ride, "RIDE")
         ] + activeCustoms.map { ($0.group, vm.kitMap.config(for: $0).displayName.uppercased()) }
 
         return VStack(alignment: .leading, spacing: 7) {
@@ -444,19 +449,22 @@ public struct DrummerView: View {
         .cornerRadius(DrumXYTheme.cornerMedium)
     }
 
-    // MARK: - Compact Inline Sequencer Preview (Quick Kick/Snare Tap + Expand)
+    // MARK: - Compact Inline Sequencer Preview (Shows full 4B/8B overview + quick jump to full Sequencer)
     private var compactSequencerPreview: some View {
         let previewRows: [(DrumPartGroup, String, Bool)] = [
             (.crash, "CRS", false),
-            (.hats, "HAT", false),
-            (.toms, "TOM", false),
+            (.ride, "RID", false),
+            (.hatOpen, "HHO", false),
+            (.hatClosed, "HHC", false),
             (.snare, "SNR", true),
             (.kick, "KIK", true)
         ]
+        let totalSteps = vm.previewGrid.stepCount
+        let previewSteps = min(totalSteps, 64) // Up to full 4 bars compactly; 8-bar full edit in Sequencer tab
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                SectionHeaderLabel("Pattern Grid", trailing: nil)
+                SectionHeaderLabel("Pattern Preview (\(vm.previewGrid.barCount) Bars)", trailing: nil)
                 if vm.activeSlot.customKS.kickEnabled || vm.activeSlot.customKS.snareEnabled {
                     Text("CUSTOM K/S")
                         .font(.system(size: 8.5, weight: .bold, design: .monospaced))
@@ -469,7 +477,7 @@ public struct DrummerView: View {
                 Button {
                     vm.activePage = .sequencer
                 } label: {
-                    Text("EDIT K/S →")
+                    Text("FULL \(vm.previewGrid.barCount)B SEQ →")
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                         .foregroundColor(DrumXYTheme.purpleBright)
                 }
@@ -478,7 +486,7 @@ public struct DrummerView: View {
 
             VStack(spacing: 3) {
                 ForEach(previewRows, id: \.0) { group, label, editable in
-                    let steps = vm.previewGrid.lanes[group] ?? Array(repeating: 0, count: 32)
+                    let steps = vm.previewGrid.lanes[group] ?? Array(repeating: 0, count: totalSteps)
                     let muted = vm.activeSlot.mutedGroups.contains(group)
                     HStack(spacing: 4) {
                         Text(label)
@@ -486,14 +494,14 @@ public struct DrummerView: View {
                             .foregroundColor(editable ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
                             .frame(width: 26, alignment: .leading)
 
-                        HStack(spacing: 2) {
-                            ForEach(0..<32, id: \.self) { step in
-                                let vel = steps[step]
-                                let isPlayhead = vm.isPlaying && vm.currentStep == step
+                        HStack(spacing: 1.5) {
+                            ForEach(0..<previewSteps, id: \.self) { step in
+                                let vel = (step < steps.count) ? steps[step] : 0
+                                let isPlayhead = vm.isPlaying && (vm.currentStep == step)
                                 let isBeatStart = (step % 4 == 0)
                                 Rectangle()
                                     .fill(stepColor(vel: vel, editable: editable, muted: muted, isBeatStart: isBeatStart, isPlayhead: isPlayhead))
-                                    .frame(height: 12)
+                                    .frame(height: 11)
                                     .cornerRadius(1.5)
                                     .onTapGesture {
                                         if group == .kick {

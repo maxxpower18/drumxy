@@ -199,21 +199,24 @@ public:
         audioReadIndex_.store(pubIdx, std::memory_order_release);
         const TimelineBuffer& tl = buffers_[pubIdx];
 
-        const double loopLen = (tl.loopLengthBeats > 0.25) ? tl.loopLengthBeats : 32.0;
+        const double loopLen = (tl.loopLengthBeats > 0.25) ? tl.loopLengthBeats : 16.0;
         double wrappedBeat = 0.0;
         if (currentBeat >= 0.0) {
             wrappedBeat = tl.loopEnabled ? std::fmod(currentBeat, loopLen) : currentBeat;
         }
 
-        // Update UI atomics.
+        // Update UI atomics across full 4-bar (64-step) or 8-bar (128-step) loop.
         uiTempo_.store(tempo, std::memory_order_relaxed);
         uiCurrentBeat_.store(currentBeat, std::memory_order_relaxed);
         uiLoopBeat_.store(wrappedBeat, std::memory_order_relaxed);
         uiIsPlaying_.store(isPlaying, std::memory_order_relaxed);
 
         if (wrappedBeat >= 0.0) {
-            double twoBarBeat = std::fmod(wrappedBeat, 8.0);
-            int32_t step = static_cast<int32_t>(std::floor(twoBarBeat * 4.0)) & 31;
+            int32_t totalSteps = std::max<int32_t>(16, static_cast<int32_t>(std::llround(loopLen * 4.0)));
+            int32_t step = static_cast<int32_t>(std::floor(wrappedBeat * 4.0));
+            if (tl.loopEnabled && totalSteps > 0) {
+                step = step % totalSteps;
+            }
             int32_t bar = static_cast<int32_t>(std::floor(wrappedBeat / 4.0));
             uiCurrentStep_.store(step, std::memory_order_relaxed);
             uiCurrentBar_.store(bar, std::memory_order_relaxed);
@@ -230,10 +233,24 @@ public:
         double beatStart = currentBeat;
         double beatEnd = currentBeat + bufferBeats;
 
-        // Handle discontinuous seek / loop jump cleanly.
+        // Respect host DAW cycle/loop boundary so we never prematurely fire beat 0 before the DAW wraps.
+        const bool isHostCycling = (transportFlags & AUHostTransportStateCycling) != 0
+            && (cycleEndBeat > cycleStartBeat + 0.25);
+        if (isHostCycling && beatStart < cycleEndBeat && beatEnd > cycleEndBeat) {
+            beatEnd = cycleEndBeat;
+        }
+
+        // Handle discontinuous seek cleanly without choking freshly triggered loop-boundary downbeats.
         if (hasLastBeat_) {
             double delta = beatStart - lastBeatEnd_;
-            if (std::fabs(delta) > 0.25) {
+            double wrappedDelta = tl.loopEnabled
+                ? std::fabs(std::fmod(beatStart, loopLen) - std::fmod(lastBeatEnd_, loopLen))
+                : std::fabs(delta);
+            bool isCleanCycleWrap = isHostCycling
+                && std::fabs(beatStart - cycleStartBeat) < 0.08
+                && std::fabs(lastBeatEnd_ - cycleEndBeat) < 0.08;
+
+            if (std::fabs(delta) > 0.25 && !isCleanCycleWrap && wrappedDelta > 0.08) {
                 flushAllActiveNotes(bufferStartSample, midiOutBlock, midiOutEventListBlock);
             } else if (std::fabs(delta) < 0.02) {
                 // Stitch tiny floating-point jitter so no event on a buffer boundary is doubled or missed.
@@ -315,6 +332,7 @@ private:
         for (const AURenderEvent* ev = head; ev != nullptr; ev = ev->head.next) {
             if (ev->head.eventType == AURenderEventMIDI) {
                 const AUMIDIEvent& m = ev->MIDI;
+                if (m.length == 0) { continue; }
                 if (midiOutBlock != nullptr) {
                     midiOutBlock(m.eventSampleTime, m.cable, m.length, m.data);
                 } else if (midiOutEventListBlock != nullptr && m.length >= 2) {

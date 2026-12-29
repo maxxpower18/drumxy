@@ -143,6 +143,13 @@ public final class DrumXYViewModel: ObservableObject {
         audioUnit?.setDrummerEnabled(enabled)
     }
 
+    public func setExportBarCount(_ bars: Int) {
+        let clamped = (bars == 8) ? 8 : 4
+        guard exportBarCount != clamped else { return }
+        exportBarCount = clamped
+        rebuildAndPushTimeline()
+    }
+
     public func selectSlot(_ index: Int) {
         let clamped = max(0, min(slots.count - 1, index))
         activeSlotIndex = clamped
@@ -302,17 +309,16 @@ public final class DrumXYViewModel: ObservableObject {
         activeSlot = s
     }
 
-    // MARK: - User Actions: Custom Kick & Snare Sequencer Drawing (Requirement 4)
+    // MARK: - User Actions: Custom Kick & Snare Sequencer Drawing (Requirement 4, full 4/8 bars)
 
     public func cycleCustomKickStep(_ step: Int) {
-        guard step >= 0 && step < 32 else { return }
+        guard step >= 0 && step < CustomKickSnareOverride.maxSteps else { return }
         var s = activeSlot
         if !s.customKS.kickEnabled {
-            // Seed custom kick grid from current pattern so editing feels immediate and musical
-            s.customKS.kickSteps = currentPattern.kickSteps
+            s.customKS.kickSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.kickSteps)
             s.customKS.kickEnabled = true
         }
-        // Cycle: Off (0) -> Accent (3) -> Medium (2) -> Ghost (1) -> Off (0)
+        // Cycle: Off (0) -> Loud (3) -> Normal (2) -> Ghost (1) -> Off (0)
         let cur = s.customKS.kickSteps[step]
         let next: Int = (cur == 0) ? 3 : (cur == 3 ? 2 : (cur == 2 ? 1 : 0))
         s.customKS.kickSteps[step] = next
@@ -320,10 +326,10 @@ public final class DrumXYViewModel: ObservableObject {
     }
 
     public func setCustomKickStep(_ step: Int, level: Int) {
-        guard step >= 0 && step < 32 else { return }
+        guard step >= 0 && step < CustomKickSnareOverride.maxSteps else { return }
         var s = activeSlot
         if !s.customKS.kickEnabled {
-            s.customKS.kickSteps = currentPattern.kickSteps
+            s.customKS.kickSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.kickSteps)
             s.customKS.kickEnabled = true
         }
         s.customKS.kickSteps[step] = max(0, min(3, level))
@@ -331,10 +337,10 @@ public final class DrumXYViewModel: ObservableObject {
     }
 
     public func cycleCustomSnareStep(_ step: Int) {
-        guard step >= 0 && step < 32 else { return }
+        guard step >= 0 && step < CustomKickSnareOverride.maxSteps else { return }
         var s = activeSlot
         if !s.customKS.snareEnabled {
-            s.customKS.snareSteps = currentPattern.snareSteps
+            s.customKS.snareSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.snareSteps)
             s.customKS.snareEnabled = true
         }
         let cur = s.customKS.snareSteps[step]
@@ -344,13 +350,28 @@ public final class DrumXYViewModel: ObservableObject {
     }
 
     public func setCustomSnareStep(_ step: Int, level: Int) {
-        guard step >= 0 && step < 32 else { return }
+        guard step >= 0 && step < CustomKickSnareOverride.maxSteps else { return }
         var s = activeSlot
         if !s.customKS.snareEnabled {
-            s.customKS.snareSteps = currentPattern.snareSteps
+            s.customKS.snareSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.snareSteps)
             s.customKS.snareEnabled = true
         }
         s.customKS.snareSteps[step] = max(0, min(3, level))
+        activeSlot = s
+    }
+
+    public func tileFirstTwoBarsCustomKickSnare() {
+        var s = activeSlot
+        if s.customKS.kickEnabled {
+            for i in 32..<CustomKickSnareOverride.maxSteps {
+                s.customKS.kickSteps[i] = s.customKS.kickSteps[i % 32]
+            }
+        }
+        if s.customKS.snareEnabled {
+            for i in 32..<CustomKickSnareOverride.maxSteps {
+                s.customKS.snareSteps[i] = s.customKS.snareSteps[i % 32]
+            }
+        }
         activeSlot = s
     }
 
@@ -365,7 +386,7 @@ public final class DrumXYViewModel: ObservableObject {
         if s.customKS.kickEnabled {
             s.customKS.kickEnabled = false
         } else {
-            s.customKS.kickSteps = currentPattern.kickSteps
+            s.customKS.kickSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.kickSteps)
             s.customKS.kickEnabled = true
         }
         activeSlot = s
@@ -376,7 +397,7 @@ public final class DrumXYViewModel: ObservableObject {
         if s.customKS.snareEnabled {
             s.customKS.snareEnabled = false
         } else {
-            s.customKS.snareSteps = currentPattern.snareSteps
+            s.customKS.snareSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.snareSteps)
             s.customKS.snareEnabled = true
         }
         activeSlot = s
@@ -569,10 +590,11 @@ public final class DrumXYViewModel: ObservableObject {
                     guard let self, self.standalonePlaying else { return }
                     let beatsPerSec = self.currentTempo / 60.0
                     self.standaloneBeat += beatsPerSec * (1.0 / 30.0)
-                    let totalBeats = self.song.isEnabled ? Double(max(1, self.song.totalBars) * 4) : 32.0
+                    let totalBeats = self.song.isEnabled ? Double(max(1, self.song.totalBars) * 4) : Double(self.exportBarCount * 4)
                     if self.standaloneBeat >= totalBeats { self.standaloneBeat = 0 }
                     self.isPlaying = true
-                    self.currentStep = Int(floor(self.standaloneBeat.truncatingRemainder(dividingBy: 8.0) * 4.0)) & 31
+                    let totalSteps = self.exportBarCount * 16
+                    self.currentStep = Int(floor(self.standaloneBeat * 4.0)) % max(16, totalSteps)
                     self.currentBar = Int(floor(self.standaloneBeat / 4.0))
                     self.updateActiveSongBlock(forBar: self.currentBar)
                 }
@@ -603,8 +625,9 @@ public final class DrumXYViewModel: ObservableObject {
 
     public func rebuildAndPushTimeline() {
         refreshCachedStateJSON()
-        // Always compile the active slot preview grid for the Sequencer view
-        let patternCompiled = PatternGenerator.compilePattern(slot: activeSlot, kitMap: kitMap, bars: 8, tempo: currentTempo)
+        // Compile active slot for full 4 or 8 bars (synced 1:1 with live loop, sequencer, and MIDI export)
+        let activeBars = (exportBarCount == 8) ? 8 : 4
+        let patternCompiled = PatternGenerator.compilePattern(slot: activeSlot, kitMap: kitMap, bars: activeBars, tempo: currentTempo)
         self.previewGrid = patternCompiled.previewGrid
 
         let activeCompiled: CompiledTimeline
@@ -680,8 +703,9 @@ public final class DrumXYViewModel: ObservableObject {
                 self.currentStep = Int(snap.currentStep)
                 self.currentBar = Int(snap.currentBar)
                 if snap.tempo >= 20.0 && snap.tempo <= 400.0 {
-                    if abs(self.currentTempo - snap.tempo) > 0.5 {
+                    if abs(self.currentTempo - snap.tempo) > 1.0 {
                         self.currentTempo = snap.tempo
+                        self.rebuildAndPushTimeline()
                     }
                 }
                 self.recentHitMask = snap.activePartMask

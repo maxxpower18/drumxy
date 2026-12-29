@@ -24,20 +24,51 @@ final class DrumXYSmokeTests: XCTestCase {
         }
     }
 
+    func testKitPartsSevenBasePlusFiveCustom() {
+        XCTAssertEqual(DrumPartID.baseParts.count, 7)
+        XCTAssertEqual(DrumPartID.customParts.count, 5)
+        XCTAssertEqual(DrumPartID.baseParts.map(\.defaultName), [
+            "Kick", "Snare", "Open Hi-Hat", "Closed Hi-Hat", "Hi-Hat Pedal Closed", "Crash", "Ride Cymbal"
+        ])
+    }
+
+    func testEngineLoopBoundsAndHiHatChoke() {
+        let kit = KitMap.oneShotDefault()
+        var slot = PatternSlotState.defaultTwentySlots()[1]
+        slot.macros.swing = 0.8
+        slot.macros.humanize = 1.0
+        slot.macros.fillAmount = 0.9
+
+        let compiled4 = PatternGenerator.compilePattern(slot: slot, kitMap: kit, bars: 4, tempo: 120.0)
+        XCTAssertEqual(compiled4.previewGrid.barCount, 4)
+        XCTAssertEqual(compiled4.previewGrid.stepCount, 64)
+        XCTAssertTrue(compiled4.events.allSatisfy { $0.beatPosition >= 0 && $0.beatPosition < compiled4.totalBeats })
+
+        let compiled8 = PatternGenerator.compilePattern(slot: slot, kitMap: kit, bars: 8, tempo: 120.0)
+        XCTAssertEqual(compiled8.previewGrid.barCount, 8)
+        XCTAssertEqual(compiled8.previewGrid.stepCount, 128)
+        XCTAssertTrue(compiled8.events.allSatisfy { $0.beatPosition >= 0 && $0.beatPosition < compiled8.totalBeats })
+    }
+
     @MainActor
     func testStandaloneViewModelAndAllViewsRenderWithoutCrashing() {
         let vm = DrumXYViewModel(audioUnit: nil)
         XCTAssertEqual(vm.slots.count, 20)
-        XCTAssertFalse(vm.previewGrid.lanes.isEmpty)
+        XCTAssertEqual(vm.previewGrid.barCount, 4)
+        XCTAssertEqual(vm.previewGrid.stepCount, 64)
 
-        // Exercise Regenerate, custom K/S draw, Song Mode, MIDI Export
+        // Exercise Regenerate, 4-bar/8-bar switch, custom K/S draw across bars 1..8, Song Mode, MIDI Export
         vm.regeneratePatternVariant()
         vm.cycleCustomKickStep(0)
-        vm.cycleCustomSnareStep(4)
+        vm.cycleCustomSnareStep(60)
         let export4 = vm.currentExportMIDIData()
         XCTAssertGreaterThan(export4.data.count, 40)
 
-        vm.exportBarCount = 8
+        vm.setExportBarCount(8)
+        XCTAssertEqual(vm.previewGrid.barCount, 8)
+        XCTAssertEqual(vm.previewGrid.stepCount, 128)
+        vm.setCustomKickStep(124, level: 3)
+        vm.tileFirstTwoBarsCustomKickSnare()
         let export8 = vm.currentExportMIDIData()
         XCTAssertGreaterThan(export8.data.count, export4.data.count)
 
@@ -75,7 +106,7 @@ final class DrumXYSmokeTests: XCTestCase {
         XCTAssertEqual(au.inputBusses.count, 0)
         XCTAssertEqual(au.outputBusses.count, 1)
 
-        // Exercise the exact AUv3 bind + parameter read/write + fullState path used inside REM DAW!
+        // Exercise the exact AUv3 bind + parameter read/write + fullState path used inside REM DAW
         let vm = DrumXYViewModel(audioUnit: au)
         au.setParameterValue(0.75, forAddress: DrumXYParamAddress.xyComplexity.rawValue)
         let param = au.parameterTree?.parameter(withAddress: DrumXYParamAddress.xyComplexity.rawValue)
