@@ -60,7 +60,8 @@ final class DrumXYSmokeTests: XCTestCase {
         }
     }
 
-    func testAudioUnitInstantiationAndRender() throws {
+    @MainActor
+    func testAudioUnitInstantiationBindingAndParameters() throws {
         let desc = AudioComponentDescription(
             componentType: FourCharCode("aumi"),
             componentSubType: FourCharCode("dmxy"),
@@ -73,6 +74,19 @@ final class DrumXYSmokeTests: XCTestCase {
         XCTAssertEqual(au.midiOutputNames, ["DrumXY MIDI Out"])
         XCTAssertEqual(au.inputBusses.count, 0)
         XCTAssertEqual(au.outputBusses.count, 1)
+
+        // Exercise the exact AUv3 bind + parameter read/write + fullState path used inside REM DAW!
+        let vm = DrumXYViewModel(audioUnit: au)
+        au.setParameterValue(0.75, forAddress: DrumXYParamAddress.xyComplexity.rawValue)
+        let param = au.parameterTree?.parameter(withAddress: DrumXYParamAddress.xyComplexity.rawValue)
+        XCTAssertEqual(param?.value ?? 0, 0.75, accuracy: 0.01)
+
+        vm.setDrummerEnabled(false)
+        vm.setDrummerEnabled(true)
+        vm.auditionPart(.kick)
+        let state = au.fullState
+        XCTAssertNotNil(state?["DrumXYStateJSON"])
+
         try au.allocateRenderResources()
         au.deallocateRenderResources()
     }

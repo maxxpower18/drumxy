@@ -9,6 +9,7 @@ static NSString * const kDrumXYStateKey = @"DrumXYStateJSON";
     AUAudioUnitBusArray *_outputBusArray;
     AUParameterTree *_parameterTree;
     std::shared_ptr<DrumXY::DSPKernel> _kernel;
+    std::atomic<float> _paramValues[16];
 
     AUMIDIOutputEventBlock _midiOutputBlock;
     AUMIDIEventListBlock _midiOutputEventListBlock;
@@ -174,10 +175,25 @@ static NSString * const kDrumXYStateKey = @"DrumXYStateJSON";
         drummerOn, xyX, xyY, humanize, swing, fillAmount, fillComplexity, ghostNotes, activeSlot, songMode
     ]];
 
+    _paramValues[DrumXYParamDrummerEnabled].store(1.0f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamXYComplexity].store(0.5f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamXYIntensity].store(0.6f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamHumanize].store(0.35f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamSwing].store(0.0f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamFillAmount].store(0.35f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamFillComplexity].store(0.4f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamGhostNotes].store(0.3f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamActiveSlot].store(0.0f, std::memory_order_relaxed);
+    _paramValues[DrumXYParamSongMode].store(0.0f, std::memory_order_relaxed);
+
     __weak DrumXYAudioUnit *weakSelf = self;
     _parameterTree.implementorValueObserver = ^(AUParameter *param, AUValue value) {
         DrumXYAudioUnit *strongSelf = weakSelf;
         if (!strongSelf) return;
+
+        if (param.address < 16) {
+            strongSelf->_paramValues[param.address].store(value, std::memory_order_relaxed);
+        }
 
         if (param.address == DrumXYParamDrummerEnabled) {
             strongSelf->_kernel->setDrummerEnabled(value >= 0.5f);
@@ -194,8 +210,13 @@ static NSString * const kDrumXYStateKey = @"DrumXYStateJSON";
         }
     };
 
+    // Never call param.value inside implementorValueProvider (that recurses infinitely!).
     _parameterTree.implementorValueProvider = ^AUValue(AUParameter *param) {
-        return param.value;
+        DrumXYAudioUnit *strongSelf = weakSelf;
+        if (!strongSelf || param.address >= 16) {
+            return 0.0f;
+        }
+        return strongSelf->_paramValues[param.address].load(std::memory_order_relaxed);
     };
 }
 
@@ -360,6 +381,9 @@ static NSString * const kDrumXYStateKey = @"DrumXYStateJSON";
 }
 
 - (void)setParameterValue:(AUValue)value forAddress:(AUParameterAddress)address {
+    if (address < 16) {
+        _paramValues[address].store(value, std::memory_order_relaxed);
+    }
     AUParameter *param = [_parameterTree parameterWithAddress:address];
     if (param != nil) {
         _suppressHostCallback = YES;
