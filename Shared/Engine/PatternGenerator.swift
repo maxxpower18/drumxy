@@ -377,7 +377,10 @@ public enum PatternGenerator {
             ^ UInt64(globalBarIndex &* 2654435761)
             ^ UInt64(pattern.indexInGroup &* 97531)
             ^ UInt64(drummer.indexInGenre &* 31337)
-        var rng = SeededRNG(seed: barSeed)
+        var grooveRng = SeededRNG(seed: barSeed)
+        var humanizeRng = SeededRNG(seed: barSeed ^ 0x517CC1B727220A95)
+        var cymbalRng = SeededRNG(seed: barSeed ^ 0x94D049BB133111EB)
+        var fillRng = SeededRNG(seed: barSeed ^ 0xBF58476D1CE4E5B9)
 
         let fillStartStep: Int = (fillBeats > 0.05) ? max(0, 16 - Int((fillBeats * 4.0).rounded())) : 16
         let halfIndex = barIndex % 2
@@ -417,10 +420,10 @@ public enum PatternGenerator {
             var vel = Double(rawVelocity)
             if humanizeAmt > 0.001 {
                 let electronicScale = pattern.genre.isElectronicLeaning ? 0.30 : 1.0
-                let msJitter = (drummer.traits.timingBiasMs * 0.6 + rng.nextSigned() * 11.0 * electronicScale) * humanizeAmt
+                let msJitter = (drummer.traits.timingBiasMs * 0.6 + humanizeRng.nextSigned() * 11.0 * electronicScale) * humanizeAmt
                 let beatsPerMs = (tempo / 60.0) / 1000.0
                 beatOffset += msJitter * beatsPerMs
-                vel += rng.nextSigned() * 11.0 * humanizeAmt * electronicScale
+                vel += humanizeRng.nextSigned() * 11.0 * humanizeAmt * electronicScale
             }
 
             // Keep beat within valid non-negative bar range
@@ -466,10 +469,10 @@ public enum PatternGenerator {
                 // XY Complexity scaling for Kick
                 if x < 0.28 && lvl == 1 { lvl = 0 }
                 if x < 0.16 && lvl == 2 && stepInBar != 0 { lvl = 0 }
-                if x > 0.72 && lvl == 0 && (stepInBar == 10 || stepInBar == 14) && rng.nextDouble() < (x - 0.65) * 0.9 * (0.4 + drummer.traits.doubleKickAffinity) {
+                if x > 0.72 && lvl == 0 && (stepInBar == 10 || stepInBar == 14) && grooveRng.nextDouble() < (x - 0.65) * 0.9 * (0.4 + drummer.traits.doubleKickAffinity) {
                     lvl = 2
                 }
-                if x > 0.84 && lvl == 0 && (stepInBar == 3 || stepInBar == 11) && rng.nextDouble() < drummer.traits.doubleKickAffinity * 0.6 {
+                if x > 0.84 && lvl == 0 && (stepInBar == 3 || stepInBar == 11) && grooveRng.nextDouble() < drummer.traits.doubleKickAffinity * 0.6 {
                     lvl = 1
                 }
                 kickLevel = lvl
@@ -490,7 +493,7 @@ public enum PatternGenerator {
                     // Ghost note gate controlled by Ghost Notes macro + drummer affinity
                     if ghostAmt < 0.08 {
                         lvl = 0
-                    } else if rng.nextDouble() > (ghostAmt * 0.85 + drummer.traits.ghostAffinity * 0.35) {
+                    } else if grooveRng.nextDouble() > (ghostAmt * 0.85 + drummer.traits.ghostAffinity * 0.35) {
                         lvl = 0
                     }
                 } else if lvl == 0 && ghostAmt > 0.30 {
@@ -498,7 +501,7 @@ public enum PatternGenerator {
                     let isGhostPocket = (stepInBar == 3 || stepInBar == 7 || stepInBar == 9 || stepInBar == 11 || stepInBar == 15)
                     if isGhostPocket && kickLevel < 3 {
                         let prob = (ghostAmt - 0.25) * (0.28 + drummer.traits.ghostAffinity * 0.38) * (0.6 + x * 0.6)
-                        if rng.nextDouble() < prob {
+                        if grooveRng.nextDouble() < prob {
                             lvl = 1
                         }
                     }
@@ -524,7 +527,7 @@ public enum PatternGenerator {
                 y: y,
                 velScale: velScale,
                 drummer: drummer,
-                rng: &rng,
+                rng: &cymbalRng,
                 emit: { part, stepPos, rawVel, dur in
                     appendHit(part: part, stepInBar: stepPos, rawVelocity: rawVel, durationBeats: dur, recordStepIndex: stepInBar)
                 }
@@ -576,7 +579,7 @@ public enum PatternGenerator {
                 complexity: fillComp,
                 velScale: velScale,
                 drummer: drummer,
-                rng: &rng,
+                rng: &fillRng,
                 emit: { part, stepPos, rawVel in
                     let idx = min(15, max(0, Int(stepPos.rounded())))
                     appendHit(part: part, stepInBar: stepPos, rawVelocity: rawVel, durationBeats: 0.12, applySwing: true, recordStepIndex: idx)
