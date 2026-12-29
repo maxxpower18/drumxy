@@ -24,11 +24,12 @@ final class DrumXYSmokeTests: XCTestCase {
         }
     }
 
-    func testKitPartsSevenBasePlusFiveCustom() {
-        XCTAssertEqual(DrumPartID.baseParts.count, 7)
+    func testKitPartsTenBasePlusFiveCustom() {
+        XCTAssertEqual(DrumPartID.baseParts.count, 10)
         XCTAssertEqual(DrumPartID.customParts.count, 5)
         XCTAssertEqual(DrumPartID.baseParts.map(\.defaultName), [
-            "Kick", "Snare", "Open Hi-Hat", "Closed Hi-Hat", "Hi-Hat Pedal Closed", "Crash", "Ride Cymbal"
+            "Kick", "Snare", "Open Hi-Hat", "Closed Hi-Hat", "Hi-Hat Pedal Closed",
+            "High Tom", "Mid Tom", "Low Tom", "Crash", "Ride Cymbal"
         ])
     }
 

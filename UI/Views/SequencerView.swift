@@ -32,6 +32,7 @@ public struct SequencerView: View {
             (.hatOpen,   "OPEN HH",  false),
             (.hatClosed, "CLSD HH",  false),
             (.hatPedal,  "PDL HH",   false),
+            (.toms,      "TOMS",     false),
             (.snare,     "SNARE",    true),
             (.kick,      "KICK",     true)
         ]

@@ -395,6 +395,7 @@ public struct DrummerView: View {
             (.hatOpen, "OPEN HH"),
             (.hatClosed, "CLSD HH"),
             (.hatPedal, "PDL HH"),
+            (.toms, "TOMS"),
             (.crash, "CRASH"),
             (.ride, "RIDE")
         ] + activeCustoms.map { ($0.group, vm.kitMap.config(for: $0).displayName.uppercased()) }
@@ -456,6 +457,7 @@ public struct DrummerView: View {
             (.ride, "RID", false),
             (.hatOpen, "HHO", false),
             (.hatClosed, "HHC", false),
+            (.toms, "TOM", false),
             (.snare, "SNR", true),
             (.kick, "KIK", true)
         ]

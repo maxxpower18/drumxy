@@ -25,7 +25,7 @@ public struct KitMapView: View {
             // Scrollable Essential Kit Parts + 5 Custom Blank Slots
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 8) {
-                    SectionHeaderLabel("Base Kit Parts (7)", trailing: "MIN / MAX VEL · PART VOL")
+                    SectionHeaderLabel("Base Kit Parts (10)", trailing: "MIN / MAX VEL · PART VOL")
                         .padding(.horizontal, 2)
 
                     VStack(spacing: 4) {

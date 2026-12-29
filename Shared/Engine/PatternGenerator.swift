@@ -41,31 +41,6 @@ public struct CompiledTimeline {
 
 public enum PatternGenerator {
 
-    private struct ResolvedTomSlots {
-        let high: DrumPartID?
-        let mid: DrumPartID?
-        let floor: DrumPartID?
-
-        var hasAny: Bool { high != nil || mid != nil || floor != nil }
-    }
-
-    private static func resolveTomSlots(kitMap: KitMap, mutedGroups: Set<DrumPartGroup>) -> ResolvedTomSlots {
-        var hi: DrumPartID?
-        var md: DrumPartID?
-        var fl: DrumPartID?
-        for p in DrumPartID.customParts {
-            let cfg = kitMap.config(for: p)
-            guard cfg.enabled && !mutedGroups.contains(p.group) else { continue }
-            switch cfg.customGroove {
-            case .tomHigh where hi == nil: hi = p
-            case .tomMid where md == nil: md = p
-            case .tomFloor where fl == nil: fl = p
-            default: break
-            }
-        }
-        return ResolvedTomSlots(high: hi, mid: md, floor: fl)
-    }
-
     /// Compiles a Pattern Mode timeline (4 bars = 16 beats, or 8 bars = 32 beats) + full 4-bar/8-bar Sequencer grid.
     public static func compilePattern(slot: PatternSlotState,
                                       kitMap: KitMap,
@@ -420,7 +395,6 @@ public enum PatternGenerator {
         let swingAmt = m.swing
         let humanizeAmt = m.humanize
         let fillComp = fillComplexityOverride ?? m.fillComplexity
-        let tomSlots = resolveTomSlots(kitMap: kitMap, mutedGroups: slot.mutedGroups)
 
         let barSeed: UInt64 = slot.variantSeed
             ^ UInt64(globalBarIndex &* 2654435761)
@@ -565,34 +539,27 @@ public enum PatternGenerator {
                 y: y,
                 velScale: velScale,
                 drummer: drummer,
-                hasFloorTomSlot: tomSlots.floor != nil,
                 rng: &cymbalRng,
                 emit: { part, stepPos, rawVel, dur in
                     appendHit(part: part, stepInBar: stepPos, rawVelocity: rawVel, durationBeats: dur, recordStepIndex: stepInBar)
                 }
             )
 
-            // --- TOMS (only fire if user assigned custom slot(s) to Tom High / Mid / Floor) ---
-            if let thPart = tomSlots.high {
-                let thLvl = mutated.tomHighSteps[patStep]
-                if thLvl > 0 && (x >= 0.22 || thLvl == 3) {
-                    let v = (thLvl == 3 ? 110 : (thLvl == 2 ? 86 : 64))
-                    appendHit(part: thPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
-                }
+            // --- BASE KIT TOMS (High Tom, Mid Tom, Low Tom) ---
+            let thLvl = mutated.tomHighSteps[patStep]
+            if thLvl > 0 && (x >= 0.22 || thLvl == 3) {
+                let v = (thLvl == 3 ? 110 : (thLvl == 2 ? 86 : 64))
+                appendHit(part: .tomHigh, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
             }
-            if let tmPart = tomSlots.mid {
-                let tmLvl = mutated.tomMidSteps[patStep]
-                if tmLvl > 0 && (x >= 0.22 || tmLvl == 3) {
-                    let v = (tmLvl == 3 ? 110 : (tmLvl == 2 ? 86 : 64))
-                    appendHit(part: tmPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
-                }
+            let tmLvl = mutated.tomMidSteps[patStep]
+            if tmLvl > 0 && (x >= 0.22 || tmLvl == 3) {
+                let v = (tmLvl == 3 ? 110 : (tmLvl == 2 ? 86 : 64))
+                appendHit(part: .tomMid, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
             }
-            if let tfPart = tomSlots.floor {
-                let tfLvl = mutated.tomFloorSteps[patStep]
-                if tfLvl > 0 {
-                    let v = (tfLvl == 3 ? 112 : (tfLvl == 2 ? 88 : 66))
-                    appendHit(part: tfPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
-                }
+            let tfLvl = mutated.tomFloorSteps[patStep]
+            if tfLvl > 0 {
+                let v = (tfLvl == 3 ? 112 : (tfLvl == 2 ? 88 : 66))
+                appendHit(part: .tomLow, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
             }
 
             // --- CRASH ---
@@ -624,7 +591,6 @@ public enum PatternGenerator {
                 complexity: fillComp,
                 velScale: velScale,
                 drummer: drummer,
-                tomSlots: tomSlots,
                 rng: &fillRng,
                 emit: { part, stepPos, rawVel in
                     let idx = min(15, max(0, Int(stepPos.rounded())))
@@ -636,7 +602,7 @@ public enum PatternGenerator {
         return out
     }
 
-    // MARK: - Hat / Ride Articulation Synthesis (7 Base Parts)
+    // MARK: - Hat / Ride Articulation Synthesis
     private static func synthesizeCymbalStep(stepInBar: Int,
                                              hatMode: HatMode,
                                              hatMask: Int,
@@ -644,7 +610,6 @@ public enum PatternGenerator {
                                              y: Double,
                                              velScale: Double,
                                              drummer: DrummerProfile,
-                                             hasFloorTomSlot: Bool,
                                              rng: inout SeededRNG,
                                              emit: (DrumPartID, Double, Int, Double) -> Void) {
         if hatMask == 3 && stepInBar != 0 { return } // Regenerate syncopated breath
@@ -762,21 +727,9 @@ public enum PatternGenerator {
             }
 
         case .floorTomDrive:
-            if hasFloorTomSlot {
-                // Keep crisp pedal pulse underneath custom Floor Tom groove
-                if (stepInBar == 4 || stepInBar == 12) && x > 0.25 {
-                    emit(.hatPedal, Double(stepInBar), Int(74.0 * velScale), 0.12)
-                }
-            } else {
-                // When running pure 7-piece kit without Tom slots, play driving low-accented closed/open hats + pedal
-                if stepInBar % 2 == 0 {
-                    let isDown = (stepInBar % 4 == 0)
-                    let p: DrumPartID = (isDown && y > 0.70) ? .hatOpen : .hatClosed
-                    emit(p, Double(stepInBar), Int(Double(isDown ? 96 : 72) * velScale), 0.18)
-                }
-                if stepInBar == 4 || stepInBar == 12 {
-                    emit(.hatPedal, Double(stepInBar), Int(72.0 * velScale), 0.12)
-                }
+            // Keep crisp pedal pulse underneath Low/Floor Tom grooves
+            if (stepInBar == 4 || stepInBar == 12) && x > 0.25 {
+                emit(.hatPedal, Double(stepInBar), Int(74.0 * velScale), 0.12)
             }
 
         case .trapRolls:
@@ -795,13 +748,12 @@ public enum PatternGenerator {
         }
     }
 
-    // MARK: - Style-Aware Fill Generator (Adapts cleanly to 7-piece kit OR active Tom custom slots)
+    // MARK: - Style-Aware Fill Generator (Full Base Kit with High, Mid & Low Toms)
     private static func generateFill(startStep: Int,
                                      fillStyle: FillStyle,
                                      complexity: Double,
                                      velScale: Double,
                                      drummer: DrummerProfile,
-                                     tomSlots: ResolvedTomSlots,
                                      rng: inout SeededRNG,
                                      emit: (DrumPartID, Double, Int) -> Void) {
         let len = 16 - startStep
@@ -811,16 +763,7 @@ public enum PatternGenerator {
             emit(.kick, 0.0, Int(112.0 * velScale))
         }
 
-        // Helper that routes tom voices to custom Tom slots if configured, or tasteful 7-piece alternatives otherwise.
-        func tomOrFallback(_ voice: Int, step: Int) -> DrumPartID {
-            switch voice {
-            case 0: return tomSlots.high ?? .snare
-            case 1: return tomSlots.mid ?? (step % 2 == 0 ? .snare : .hatClosed)
-            default: return tomSlots.floor ?? (step >= 14 ? .snare : .kick)
-            }
-        }
-
-        let useTomCascade = tomSlots.hasAny && (rng.nextDouble() < (0.40 + drummer.traits.tomFillBias * 0.50))
+        let useTomCascade = (rng.nextDouble() < (0.38 + drummer.traits.tomFillBias * 0.52))
 
         switch fillStyle {
         case .edmBuild:
@@ -841,13 +784,13 @@ public enum PatternGenerator {
                 let progress = Double(step - startStep) / Double(len)
                 emit(.kick, Double(step), Int(114.0 * velScale))
                 let part: DrumPartID
-                if progress < 0.40 { part = .snare }
-                else if progress < 0.62 { part = tomOrFallback(0, step: step) }
-                else if progress < 0.82 { part = tomOrFallback(1, step: step) }
-                else { part = tomOrFallback(2, step: step) }
+                if progress < 0.35 { part = .snare }
+                else if progress < 0.58 { part = .tomHigh }
+                else if progress < 0.80 { part = .tomMid }
+                else { part = .tomLow }
                 emit(part, Double(step), Int((96.0 + progress * 24.0) * velScale))
                 if complexity > 0.62 && step >= 12 {
-                    emit(.snare, Double(step) + 0.5, Int(98.0 * velScale))
+                    emit(part, Double(step) + 0.5, Int(98.0 * velScale))
                 }
             }
 
@@ -858,15 +801,13 @@ public enum PatternGenerator {
                 let v = Int((88.0 + progress * 32.0) * velScale)
                 if complexity > 0.55 && (step % 4 == 2 || step % 4 == 3) && progress < 0.75 {
                     emit(.kick, Double(step), Int(114.0 * velScale))
-                    if step % 2 == 0 {
-                        emit(tomSlots.floor ?? .hatOpen, Double(step), v)
-                    }
+                    if step % 2 == 0 { emit(.tomLow, Double(step), v) }
                 } else {
                     let part: DrumPartID
-                    if progress < 0.35 { part = .snare }
-                    else if progress < 0.58 { part = tomOrFallback(0, step: step) }
-                    else if progress < 0.80 { part = tomOrFallback(1, step: step) }
-                    else { part = tomOrFallback(2, step: step) }
+                    if progress < 0.30 { part = .snare }
+                    else if progress < 0.55 { part = .tomHigh }
+                    else if progress < 0.78 { part = .tomMid }
+                    else { part = .tomLow }
                     emit(part, Double(step), v)
                 }
             }
@@ -878,20 +819,18 @@ public enum PatternGenerator {
             let strideVal = (complexity > 0.48) ? 1 : 2
             for step in stride(from: startStep, to: 16, by: strideVal) {
                 let progress = Double(step - startStep) / Double(len)
-                let voice = progress < 0.34 ? 0 : (progress < 0.67 ? 1 : 2)
-                emit(tomOrFallback(voice, step: step), Double(step), Int((94.0 + progress * 24.0) * velScale))
+                let part: DrumPartID = progress < 0.34 ? .tomHigh : (progress < 0.67 ? .tomMid : .tomLow)
+                emit(part, Double(step), Int((94.0 + progress * 24.0) * velScale))
             }
             emit(.snare, 14.0, Int(112.0 * velScale))
 
         default:
-            // Classic Rock / Pop / Indie / Post-Punk / Grunge organic fills
             let strideVal = (complexity > 0.38) ? 1 : 2
             for step in stride(from: startStep, to: 16, by: strideVal) {
                 let progress = Double(step - startStep) / Double(len)
                 let v = Int((76.0 + progress * 42.0) * velScale)
 
-                // Linear kick-snare pockets on complex fills
-                if complexity > 0.55 && (step == startStep + 2 || step == 13) && rng.nextDouble() < 0.55 {
+                if complexity > 0.58 && (step == startStep + 2 || step == 13) && rng.nextDouble() < 0.55 {
                     emit(.kick, Double(step), Int(108.0 * velScale))
                     continue
                 }
@@ -899,20 +838,13 @@ public enum PatternGenerator {
                 if useTomCascade {
                     let part: DrumPartID
                     if progress < 0.28 { part = .snare }
-                    else if progress < 0.52 { part = tomOrFallback(0, step: step) }
-                    else if progress < 0.76 { part = tomOrFallback(1, step: step) }
-                    else { part = tomOrFallback(2, step: step) }
+                    else if progress < 0.52 { part = .tomHigh }
+                    else if progress < 0.76 { part = .tomMid }
+                    else { part = .tomLow }
                     emit(part, Double(step), v)
                 } else {
-                    // Expressive 7-piece snare/kick/open-hat linear fill
-                    if step == 14 && len >= 4 && complexity > 0.45 {
-                        emit(.hatOpen, Double(step), Int(98.0 * velScale))
-                        emit(.kick, Double(step), Int(108.0 * velScale))
-                    } else if step == 15 {
-                        emit(.snare, Double(step), Int(116.0 * velScale))
-                    } else {
-                        emit(.snare, Double(step), v)
-                    }
+                    let part: DrumPartID = (step >= 14) ? .tomLow : ((step == 12) ? .tomHigh : .snare)
+                    emit(part, Double(step), v)
                 }
 
                 if complexity > 0.78 && step == 15 {
@@ -928,7 +860,7 @@ public enum PatternGenerator {
     // MARK: - Custom Percussion Slot Groove Generator
     private static func customGrooveVelocity(mode: CustomPartGrooveMode, stepInBar: Int, barIndex: Int) -> Int? {
         switch mode {
-        case .off, .tomHigh, .tomMid, .tomFloor:
+        case .off:
             return nil
         case .quarter:
             return (stepInBar % 4 == 0) ? 94 : nil
