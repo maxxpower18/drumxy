@@ -58,6 +58,7 @@ public:
         wasDrummerEnabled_ = drummerEnabled_.load(std::memory_order_acquire);
         hasLastBeat_ = false;
         lastBeatEnd_ = 0.0;
+        activeNoteCount_ = 0;
         for (int i = 0; i < kActiveNoteCapacity; ++i) {
             activeNotes_[i].active = false;
         }
@@ -384,13 +385,19 @@ private:
                           int64_t bufferEndSample,
                           AUMIDIOutputEventBlock midiOutBlock,
                           AUMIDIEventListBlock midiOutEventListBlock) {
-        for (int i = 0; i < kActiveNoteCapacity; ++i) {
+        if (activeNoteCount_ <= 0) { return; }
+        int remaining = activeNoteCount_;
+        for (int i = 0; i < kActiveNoteCapacity && remaining > 0; ++i) {
             ActiveNote& an = activeNotes_[i];
-            if (an.active && an.offSampleTime < bufferEndSample) {
-                int64_t t = std::max(bufferStartSample, an.offSampleTime);
-                emitMIDI3(t, static_cast<uint8_t>(0x80 | (an.channel & 0x0F)), an.note, 0,
-                          midiOutBlock, midiOutEventListBlock);
-                an.active = false;
+            if (an.active) {
+                --remaining;
+                if (an.offSampleTime < bufferEndSample) {
+                    int64_t t = std::max(bufferStartSample, an.offSampleTime);
+                    emitMIDI3(t, static_cast<uint8_t>(0x80 | (an.channel & 0x0F)), an.note, 0,
+                              midiOutBlock, midiOutEventListBlock);
+                    an.active = false;
+                    --activeNoteCount_;
+                }
             }
         }
     }
@@ -398,14 +405,17 @@ private:
     void flushAllActiveNotes(int64_t sampleTime,
                              AUMIDIOutputEventBlock midiOutBlock,
                              AUMIDIEventListBlock midiOutEventListBlock) {
-        for (int i = 0; i < kActiveNoteCapacity; ++i) {
+        if (activeNoteCount_ <= 0) { return; }
+        for (int i = 0; i < kActiveNoteCapacity && activeNoteCount_ > 0; ++i) {
             ActiveNote& an = activeNotes_[i];
             if (an.active) {
                 emitMIDI3(sampleTime, static_cast<uint8_t>(0x80 | (an.channel & 0x0F)), an.note, 0,
                           midiOutBlock, midiOutEventListBlock);
                 an.active = false;
+                --activeNoteCount_;
             }
         }
+        activeNoteCount_ = 0;
     }
 
     void registerActiveNote(uint8_t note,
@@ -430,6 +440,7 @@ private:
         }
         if (freeSlot >= 0) {
             activeNotes_[freeSlot] = ActiveNote{ note, channel, offSampleTime, true };
+            ++activeNoteCount_;
         }
     }
 
@@ -496,6 +507,7 @@ private:
     double lastBeatEnd_ = 0.0;
 
     ActiveNote activeNotes_[kActiveNoteCapacity];
+    int activeNoteCount_ = 0;
 
     AuditionEvent auditionQueue_[kAuditionQueueSize];
     std::atomic<uint32_t> auditionHead_{0};

@@ -60,6 +60,8 @@ public final class DrumXYViewModel: ObservableObject {
     private var transportTimer: Timer?
     private let stateCacheLock = NSLock()
     private nonisolated(unsafe) var cachedStateJSON: Data?
+    private var pendingStateSaveWorkItem: DispatchWorkItem?
+    private var lastSyncedAUValues: [AUParameterAddress: Float] = [:]
 
     public init(audioUnit: DrumXYAudioUnit? = nil) {
         self.audioUnit = audioUnit
@@ -518,7 +520,7 @@ public final class DrumXYViewModel: ObservableObject {
     public func duplicateSongBlock(id: UUID) {
         guard let idx = song.blocks.firstIndex(where: { $0.id == id }) else { return }
         let src = song.blocks[idx]
-        let copy = SongBlock(slotIndex: src.slotIndex, bars: src.bars, sectionRole: src.sectionRole, transitionStyle: src.transitionStyle)
+        let copy = SongBlock(slotIndex: src.slotIndex, bars: src.bars, sectionRole: src.sectionRole, transitionStyle: src.transitionStyle, crescendo: src.crescendo)
         song.blocks.insert(copy, at: idx + 1)
         rebuildAndPushTimeline()
     }
@@ -660,19 +662,34 @@ public final class DrumXYViewModel: ObservableObject {
         return cachedStateJSON
     }
 
-    private func refreshCachedStateJSON() {
+    /// Debounced background JSON state caching so 120Hz XY/knob drags never block the main UI thread.
+    private func scheduleStateJSONRefresh(immediate: Bool = false) {
+        pendingStateSaveWorkItem?.cancel()
         let snapshot = makeCurrentPresetSnapshot(name: currentPresetName)
-        if let encoded = try? JSONEncoder().encode(snapshot) {
-            stateCacheLock.lock()
-            cachedStateJSON = encoded
-            stateCacheLock.unlock()
+        if immediate {
+            if let encoded = try? JSONEncoder().encode(snapshot) {
+                stateCacheLock.lock()
+                cachedStateJSON = encoded
+                stateCacheLock.unlock()
+            }
+            return
         }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let encoded = try? JSONEncoder().encode(snapshot) {
+                self.stateCacheLock.lock()
+                self.cachedStateJSON = encoded
+                self.stateCacheLock.unlock()
+            }
+        }
+        pendingStateSaveWorkItem = work
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     // MARK: - Internal Engine Compilation & Sync
 
     public func rebuildAndPushTimeline() {
-        refreshCachedStateJSON()
+        scheduleStateJSONRefresh(immediate: cachedStateJSON == nil)
         // Compile active slot for full 4 or 8 bars (synced 1:1 with live loop, sequencer, and MIDI export)
         let activeBars = (exportBarCount == 8) ? 8 : 4
         let patternCompiled = PatternGenerator.compilePattern(slot: activeSlot, kitMap: kitMap, bars: activeBars, tempo: currentTempo)
@@ -700,16 +717,25 @@ public final class DrumXYViewModel: ObservableObject {
     private func syncParametersToAU() {
         guard let au = audioUnit else { return }
         let m = activeSlot.macros
-        au.setParameterValue(drummerEnabled ? 1.0 : 0.0, forAddress: DrumXYParamAddress.drummerEnabled.rawValue)
-        au.setParameterValue(Float(m.xyComplexity), forAddress: DrumXYParamAddress.xyComplexity.rawValue)
-        au.setParameterValue(Float(m.xyIntensity), forAddress: DrumXYParamAddress.xyIntensity.rawValue)
-        au.setParameterValue(Float(m.humanize), forAddress: DrumXYParamAddress.humanize.rawValue)
-        au.setParameterValue(Float(m.swing), forAddress: DrumXYParamAddress.swing.rawValue)
-        au.setParameterValue(Float(m.fillAmount), forAddress: DrumXYParamAddress.fillAmount.rawValue)
-        au.setParameterValue(Float(m.fillComplexity), forAddress: DrumXYParamAddress.fillComplexity.rawValue)
-        au.setParameterValue(Float(m.ghostNotes), forAddress: DrumXYParamAddress.ghostNotes.rawValue)
-        au.setParameterValue(Float(activeSlotIndex), forAddress: DrumXYParamAddress.activeSlot.rawValue)
-        au.setParameterValue(song.isEnabled ? 1.0 : 0.0, forAddress: DrumXYParamAddress.songMode.rawValue)
+        let updates: [(AUParameterAddress, Float)] = [
+            (DrumXYParamAddress.drummerEnabled.rawValue, drummerEnabled ? 1.0 : 0.0),
+            (DrumXYParamAddress.xyComplexity.rawValue, Float(m.xyComplexity)),
+            (DrumXYParamAddress.xyIntensity.rawValue, Float(m.xyIntensity)),
+            (DrumXYParamAddress.humanize.rawValue, Float(m.humanize)),
+            (DrumXYParamAddress.swing.rawValue, Float(m.swing)),
+            (DrumXYParamAddress.fillAmount.rawValue, Float(m.fillAmount)),
+            (DrumXYParamAddress.fillComplexity.rawValue, Float(m.fillComplexity)),
+            (DrumXYParamAddress.ghostNotes.rawValue, Float(m.ghostNotes)),
+            (DrumXYParamAddress.activeSlot.rawValue, Float(activeSlotIndex)),
+            (DrumXYParamAddress.songMode.rawValue, song.isEnabled ? 1.0 : 0.0)
+        ]
+        for (addr, val) in updates {
+            if let prev = lastSyncedAUValues[addr], abs(prev - val) < 0.0005 {
+                continue
+            }
+            lastSyncedAUValues[addr] = val
+            au.setParameterValue(val, forAddress: addr)
+        }
     }
 
     private func handleHostParameterChange(address: AUParameterAddress, value: AUValue) {
@@ -747,19 +773,25 @@ public final class DrumXYViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, let au = self.audioUnit else { return }
                 let snap = au.transportSnapshot()
-                self.isPlaying = snap.isPlaying
-                self.currentStep = Int(snap.currentStep)
-                self.currentBar = Int(snap.currentBar)
+                let newPlaying = snap.isPlaying
+                let newStep = Int(snap.currentStep)
+                let newBar = Int(snap.currentBar)
+
+                // Diff-guarded updates: zero SwiftUI re-renders when transport is idle or unchanged!
+                if self.isPlaying != newPlaying { self.isPlaying = newPlaying }
+                if self.currentStep != newStep { self.currentStep = newStep }
+                if self.currentBar != newBar { self.currentBar = newBar }
+                if self.recentHitMask != snap.activePartMask { self.recentHitMask = snap.activePartMask }
+
                 if snap.tempo >= 20.0 && snap.tempo <= 400.0 {
                     if abs(self.currentTempo - snap.tempo) > 1.0 {
                         self.currentTempo = snap.tempo
                         self.rebuildAndPushTimeline()
                     }
                 }
-                self.recentHitMask = snap.activePartMask
                 if self.song.isEnabled {
-                    self.updateActiveSongBlock(forBar: Int(snap.currentBar))
-                } else {
+                    self.updateActiveSongBlock(forBar: newBar)
+                } else if self.activeSongBlockIndex != nil {
                     self.activeSongBlockIndex = nil
                 }
             }
@@ -768,17 +800,17 @@ public final class DrumXYViewModel: ObservableObject {
 
     private func updateActiveSongBlock(forBar bar: Int) {
         guard song.isEnabled, !song.blocks.isEmpty else {
-            activeSongBlockIndex = nil
+            if activeSongBlockIndex != nil { activeSongBlockIndex = nil }
             return
         }
         var acc = 0
         for (idx, block) in song.blocks.enumerated() {
             if bar >= acc && bar < acc + block.bars {
-                activeSongBlockIndex = idx
+                if activeSongBlockIndex != idx { activeSongBlockIndex = idx }
                 return
             }
             acc += block.bars
         }
-        activeSongBlockIndex = nil
+        if activeSongBlockIndex != nil { activeSongBlockIndex = nil }
     }
 }

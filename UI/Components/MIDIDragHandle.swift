@@ -78,9 +78,16 @@ public final class MIDIDragContainerView: UIView, UIDragInteractionDelegate {
         addInteraction(drag)
     }
 
+    private var lastAccent: Bool?
+
     public func update(label: String, accent: Bool, provider: @escaping () -> (data: Data, fileName: String)) {
         self.midiDataProvider = provider
-        titleLabel.text = label
+        if titleLabel.text != label {
+            titleLabel.text = label
+            invalidateIntrinsicContentSize()
+        }
+        guard lastAccent != accent else { return }
+        lastAccent = accent
         if accent {
             backgroundColor = UIColor(red: 0.576, green: 0.200, blue: 0.918, alpha: 0.22)
             layer.borderColor = UIColor(red: 0.576, green: 0.200, blue: 0.918, alpha: 0.95).cgColor

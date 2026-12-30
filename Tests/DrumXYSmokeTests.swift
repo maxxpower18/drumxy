@@ -8,9 +8,9 @@ final class DrumXYSmokeTests: XCTestCase {
 
     func testPatternLibraryIntegrity() {
         let lib = PatternLibrary.shared
-        XCTAssertEqual(DrumGenre.allCases.count, 12)
-        XCTAssertEqual(DrummerCatalog.allDrummers.count, 36)
-        XCTAssertEqual(lib.totalPatternCount, 720)
+        XCTAssertEqual(DrumGenre.allCases.count, 13)
+        XCTAssertEqual(DrummerCatalog.allDrummers.count, 39)
+        XCTAssertEqual(lib.totalPatternCount, 780)
 
         for genre in DrumGenre.allCases {
             let gPats = lib.genrePatterns(for: genre)
@@ -22,6 +22,9 @@ final class DrumXYSmokeTests: XCTestCase {
                 XCTAssertEqual(dPats.count, 15, "Drummer \(drummer.name) should have 15 patterns")
             }
         }
+
+        let percDrummers = DrummerCatalog.drummers(for: .percussion)
+        XCTAssertEqual(percDrummers.map(\.roleTitle), ["Middle Eastern", "Folk", "Asian"])
     }
 
     func testKitPartsTenBasePlusFiveCustom() {
@@ -100,6 +103,27 @@ final class DrumXYSmokeTests: XCTestCase {
         let songCompiled = PatternGenerator.compileSong(slots: slots, song: song, kitMap: kit, tempo: 120.0)
         XCTAssertFalse(songCompiled.events.contains { $0.beatPosition >= 15.0 && $0.beatPosition < 16.0 })
         XCTAssertTrue(songCompiled.events.contains { $0.partIndex == DrumPartID.crash.partIndex && abs($0.beatPosition - 16.0) < 0.05 })
+        // 5. Song Mode Build / Crescendo swells average velocity from Bar 1 -> Bar 4
+        var crescSlots = PatternSlotState.defaultTwentySlots()
+        crescSlots[2].macros.humanize = 0.0
+        crescSlots[2].macros.fillAmount = 0.0
+        let crescSong = SongArrangement(isEnabled: true, loopSong: false, smartTransitions: false, blocks: [
+            SongBlock(slotIndex: 2, bars: 4, sectionRole: .preChorus, transitionStyle: .direct, crescendo: true)
+        ])
+        let crescCompiled = PatternGenerator.compileSong(slots: crescSlots, song: crescSong, kitMap: kit, tempo: 120.0)
+        let bar1Vels = crescCompiled.events.filter { $0.beatPosition < 4.0 }.map { Double($0.velocity) }
+        let bar4Vels = crescCompiled.events.filter { $0.beatPosition >= 12.0 && $0.beatPosition < 16.0 }.map { Double($0.velocity) }
+        let avgBar1 = bar1Vels.reduce(0, +) / Double(max(1, bar1Vels.count))
+        let avgBar4 = bar4Vels.reduce(0, +) / Double(max(1, bar4Vels.count))
+        XCTAssertGreaterThan(avgBar4, avgBar1 + 8.0, "Crescendo block should swell velocity from Bar 1 to Bar 4")
+
+        // 6. Percussion genre patterns compile cleanly for Middle Eastern, Folk, and Asian drummers
+        for drummer in DrummerCatalog.drummers(for: .percussion) {
+            var pSlot = PatternSlotState(index: 0, name: drummer.roleTitle, genre: .percussion, drummerId: drummer.id)
+            pSlot.patternId = PatternLibrary.shared.drummerPatterns(for: drummer.id).first!.id
+            let pRes = PatternGenerator.compilePattern(slot: pSlot, kitMap: kit, bars: 4, tempo: 114.0)
+            XCTAssertGreaterThan(pRes.events.count, 20)
+        }
         song.isEnabled = false
     }
 

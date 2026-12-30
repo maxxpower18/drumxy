@@ -41,6 +41,43 @@ public struct CompiledTimeline {
 
 public enum PatternGenerator {
 
+    /// Fast O(1) indexed kit-part table built once per compile to eliminate repeated linear scans.
+    private struct IndexedKitTable {
+        let configs: [KitPartConfig] // Indexed by Int(part.partIndex)
+        let audibleMask: UInt32
+        let channel: UInt8
+
+        init(kitMap: KitMap, mutedGroups: Set<DrumPartGroup>) {
+            var arr = DrumPartID.allCases.map { KitPartConfig(part: $0) }
+            for cfg in kitMap.parts {
+                let idx = Int(cfg.part.partIndex)
+                if idx < arr.count {
+                    arr[idx] = cfg
+                }
+            }
+            var mask: UInt32 = 0
+            for idx in 0..<arr.count {
+                let cfg = arr[idx]
+                if cfg.enabled && cfg.volume > 0.001 && !mutedGroups.contains(cfg.part.group) {
+                    mask |= (1 << UInt32(idx))
+                }
+            }
+            self.configs = arr
+            self.audibleMask = mask
+            self.channel = UInt8(kitMap.midiChannel & 0x0F)
+        }
+
+        @inline(__always)
+        func isAudible(_ part: DrumPartID) -> Bool {
+            (audibleMask & (1 << UInt32(part.partIndex))) != 0
+        }
+
+        @inline(__always)
+        func config(_ part: DrumPartID) -> KitPartConfig {
+            configs[Int(part.partIndex)]
+        }
+    }
+
     /// Compiles a Pattern Mode timeline (4 bars = 16 beats, or 8 bars = 32 beats) + full 4-bar/8-bar Sequencer grid.
     public static func compilePattern(slot: PatternSlotState,
                                       kitMap: KitMap,
@@ -56,6 +93,7 @@ public enum PatternGenerator {
         let pattern = PatternLibrary.shared.pattern(id: slot.patternId)
         let drummer = DrummerCatalog.drummer(id: slot.drummerId)
         let mutated = applyRegenerateVariant(pattern: pattern, slot: slot)
+        let kitTable = IndexedKitTable(kitMap: kitMap, mutedGroups: slot.mutedGroups)
 
         var gridLanes: [DrumPartGroup: [Int]] = [:]
         for group in DrumPartGroup.allCases {
@@ -97,12 +135,14 @@ public enum PatternGenerator {
                 pattern: pattern,
                 drummer: drummer,
                 slot: slot,
-                kitMap: kitMap,
+                kitTable: kitTable,
                 tempo: tempo,
                 fillBeats: fillBeats,
                 fillComplexityOverride: nil,
                 fillTypeOverride: nil,
+                complexityBoost: 0.0,
                 intensityBoost: 0.0,
+                crescendoHatLift: false,
                 forceDownbeatCrash: false,
                 suppressDownbeatCrash: false,
                 recordToGrid: true,
@@ -151,6 +191,7 @@ public enum PatternGenerator {
             let pattern = PatternLibrary.shared.pattern(id: slot.patternId)
             let drummer = DrummerCatalog.drummer(id: slot.drummerId)
             let mutated = applyRegenerateVariant(pattern: pattern, slot: slot)
+            let kitTable = IndexedKitTable(kitMap: kitMap, mutedGroups: slot.mutedGroups)
 
             let nextBlock: SongBlock? = {
                 if blockIdx + 1 < song.blocks.count {
@@ -197,6 +238,17 @@ public enum PatternGenerator {
                 var fillComplexityOverride: Double? = nil
                 var fillTypeOverride: FillCharacterOverride? = nil
                 var intensityBoost = 0.0
+                var complexityBoost = 0.0
+                var crescendoHatLift = false
+
+                // Progressive Song-Mode Build / Crescendo swell across all bars of this block!
+                if block.crescendo {
+                    let denom = Double(max(1, block.bars - 1))
+                    let progress = (block.bars > 1) ? (Double(localBar) / denom) : 1.0 // 0.0 (Bar 1) -> 1.0 (Final Bar)
+                    intensityBoost += (-0.18 + progress * 0.36) // Smooth -18% -> +18% dynamic swell
+                    complexityBoost += progress * 0.16          // Gradually adds rhythmic motion
+                    crescendoHatLift = (progress >= 0.65)       // Opens hi-hat progressively into the climax
+                }
 
                 if isLastBarOfBlock {
                     switch block.transitionStyle {
@@ -255,12 +307,14 @@ public enum PatternGenerator {
                     pattern: pattern,
                     drummer: drummer,
                     slot: slot,
-                    kitMap: kitMap,
+                    kitTable: kitTable,
                     tempo: tempo,
                     fillBeats: fillBeats,
                     fillComplexityOverride: fillComplexityOverride,
                     fillTypeOverride: fillTypeOverride,
+                    complexityBoost: complexityBoost,
                     intensityBoost: intensityBoost,
+                    crescendoHatLift: crescendoHatLift,
                     forceDownbeatCrash: forceCrash,
                     suppressDownbeatCrash: suppressCrash,
                     recordToGrid: false,
@@ -430,12 +484,14 @@ public enum PatternGenerator {
                                     pattern: DrumPatternDefinition,
                                     drummer: DrummerProfile,
                                     slot: PatternSlotState,
-                                    kitMap: KitMap,
+                                    kitTable: IndexedKitTable,
                                     tempo: Double,
                                     fillBeats: Double,
                                     fillComplexityOverride: Double?,
                                     fillTypeOverride: FillCharacterOverride?,
+                                    complexityBoost: Double,
                                     intensityBoost: Double,
+                                    crescendoHatLift: Bool,
                                     forceDownbeatCrash: Bool,
                                     suppressDownbeatCrash: Bool,
                                     recordToGrid: Bool,
@@ -445,7 +501,7 @@ public enum PatternGenerator {
         out.reserveCapacity(68)
 
         let m = slot.macros
-        let x = max(0.0, min(1.0, m.xyComplexity))
+        let x = max(0.0, min(1.0, m.xyComplexity + complexityBoost))
         let y = max(0.0, min(1.0, m.xyIntensity + intensityBoost))
         let ghostAmt = m.ghostNotes
         let swingAmt = m.swing
@@ -464,7 +520,7 @@ public enum PatternGenerator {
         var fillRng = SeededRNG(seed: barSeed ^ 0xBF58476D1CE4E5B9)
 
         let fillStartStep: Int = (fillBeats > 0.05) ? max(0, 16 - Int((fillBeats * 4.0).rounded())) : 16
-        let channel = UInt8(kitMap.midiChannel & 0x0F)
+        let channel = kitTable.channel
         let beatsPerMs = (tempo / 60.0) / 1000.0
 
         // Record fill / silent-stop zone indices for Sequencer visual highlight
@@ -474,12 +530,6 @@ public enum PatternGenerator {
             }
         }
 
-        func isPartAudible(_ part: DrumPartID) -> Bool {
-            if slot.mutedGroups.contains(part.group) { return false }
-            let cfg = kitMap.config(for: part)
-            return cfg.enabled && cfg.volume > 0.001
-        }
-
         func appendHit(part: DrumPartID,
                        stepInBar: Double,
                        rawVelocity: Int,
@@ -487,8 +537,8 @@ public enum PatternGenerator {
                        applySwing: Bool = true,
                        addFlamGrace: Bool = false,
                        recordStepIndex: Int? = nil) {
-            guard isPartAudible(part) else { return }
-            let cfg = kitMap.config(for: part)
+            guard kitTable.isAudible(part) else { return }
+            let cfg = kitTable.config(part)
 
             var beatOffset = stepInBar * 0.25
             if applySwing && swingAmt > 0.001 {
@@ -630,11 +680,15 @@ public enum PatternGenerator {
             }
 
             // --- LEAD HAND (HATS / RIDE / LOW TOM OVERRIDE) WITH R/L VELOCITY CONTOUR ---
+            let effectiveLead: LeadHandOverride = (crescendoHatLift && slot.leadHand == .auto && mutated.hatMode != .rideEighth && mutated.hatMode != .rideBellDrive && mutated.hatMode != .floorTomDrive && (stepInBar % 4 == 2))
+                ? .hatOpen
+                : slot.leadHand
+
             synthesizeLeadHandStep(
                 stepInBar: stepInBar,
                 hatMode: mutated.hatMode,
                 hatMask: mutated.hatAccentMask[mappedStep ?? fallbackPatStep],
-                leadHand: slot.leadHand,
+                leadHand: effectiveLead,
                 handRate: slot.handRate,
                 timeFeel: slot.timeFeel,
                 x: x,
@@ -683,9 +737,8 @@ public enum PatternGenerator {
             }
 
             // --- 5 FREE CUSTOM SLOTS (Conga, Tambourine, Cowbell, Clap, Shaker, etc.) ---
-            for customPart in DrumPartID.customParts {
-                let cfg = kitMap.config(for: customPart)
-                guard cfg.enabled && !slot.mutedGroups.contains(customPart.group) else { continue }
+            for customPart in DrumPartID.customParts where kitTable.isAudible(customPart) {
+                let cfg = kitTable.config(customPart)
                 if let vel = customGrooveVelocity(mode: cfg.customGroove, stepInBar: stepInBar, barIndex: barIndex) {
                     let contour = handVelocityContour(stepInBar: stepInBar, isElectronic: isElectronic)
                     appendHit(part: customPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(vel) * contour * velScale), recordStepIndex: stepInBar)
@@ -1119,6 +1172,22 @@ public enum PatternGenerator {
                 hitIdx += 1
             }
             emit(.snare, 14.0, Int(112.0 * velScale), false)
+
+        case .percussionRoll:
+            // Interlocking world percussion fill: doum-tek-ka darbuka / bodhrán / taiko crescendo across toms & snare
+            let strideVal = (complexity > 0.34) ? 1 : 2
+            var hitIdx = 0
+            for step in stride(from: startStep, to: 16, by: strideVal) {
+                let progress = Double(step - startStep) / Double(len)
+                let v = Int((74.0 + progress * 44.0) * rlHandMult(index: hitIdx) * velScale)
+                let cycle = hitIdx % 4
+                let part: DrumPartID = (cycle == 0) ? .tomLow : ((cycle == 1) ? .tomHigh : ((cycle == 2) ? .tomMid : .snare))
+                emit(part, Double(step), v, (step == 14 && part == .snare))
+                if step == startStep || step == 15 {
+                    emit(.kick, Double(step), Int((92.0 + progress * 24.0) * velScale), false)
+                }
+                hitIdx += 1
+            }
 
         default:
             let strideVal = (complexity > 0.38) ? 1 : 2

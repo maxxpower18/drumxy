@@ -1,6 +1,6 @@
 import Foundation
 
-/// All 12 supported genres (Requirement 1).
+/// All 13 supported genres.
 public enum DrumGenre: String, CaseIterable, Codable, Identifiable {
     case rock = "Rock"
     case heavyRock = "Heavy Rock"
@@ -14,6 +14,7 @@ public enum DrumGenre: String, CaseIterable, Codable, Identifiable {
     case synthpop = "Synthpop"
     case industrial = "Industrial"
     case edm = "EDM"
+    case percussion = "Percussion"
 
     public var id: String { rawValue }
 
@@ -31,6 +32,7 @@ public enum DrumGenre: String, CaseIterable, Codable, Identifiable {
         case .synthpop: return "SYNT"
         case .industrial: return "INDU"
         case .edm: return "EDM"
+        case .percussion: return "PERC"
         }
     }
 
@@ -48,6 +50,7 @@ public enum DrumGenre: String, CaseIterable, Codable, Identifiable {
         case .synthpop: return 120
         case .industrial: return 128
         case .edm: return 126
+        case .percussion: return 114
         }
     }
 
@@ -369,6 +372,29 @@ public enum DrummerCatalog {
             bio: "Cavernous halftime drops, rapid-fire hat rolls, and seismic tom pickups.",
             traits: DrummerTraits(timingBiasMs: 0.0, ghostAffinity: 0.36, hatOpenness: 0.42, tomFillBias: 0.52, ridePreference: 0.18, doubleKickAffinity: 0.36,
                                   defaultHumanize: 0.06, defaultSwing: 0.08, defaultFillAmount: 0.48, defaultFillComplexity: 0.66, defaultGhostNotes: 0.30, defaultX: 0.62, defaultY: 0.84)
+        ),
+
+        // 13. PERCUSSION (Middle Eastern, Folk, Asian)
+        DrummerProfile(
+            id: "percussion_0", genre: .percussion, indexInGenre: 0,
+            name: "Tariq Haddad", roleTitle: "Middle Eastern",
+            bio: "Darbuka & riq-inspired Maqsum, Baladi, Saidi, and Malfuf grooves with crisp doum-tek-ka phrasing.",
+            traits: DrummerTraits(timingBiasMs: 1.4, ghostAffinity: 0.72, hatOpenness: 0.30, tomFillBias: 0.86, ridePreference: 0.22, doubleKickAffinity: 0.24,
+                                  defaultHumanize: 0.40, defaultSwing: 0.10, defaultFillAmount: 0.44, defaultFillComplexity: 0.62, defaultGhostNotes: 0.56, defaultX: 0.60, defaultY: 0.64)
+        ),
+        DrummerProfile(
+            id: "percussion_1", genre: .percussion, indexInGenre: 1,
+            name: "Maeve Brennan", roleTitle: "Folk",
+            bio: "Bodhrán, frame-drum, and acoustic roots percussion with lilting tom pulses and warm brush-feel dynamics.",
+            traits: DrummerTraits(timingBiasMs: 2.6, ghostAffinity: 0.58, hatOpenness: 0.25, tomFillBias: 0.78, ridePreference: 0.30, doubleKickAffinity: 0.14,
+                                  defaultHumanize: 0.48, defaultSwing: 0.22, defaultFillAmount: 0.36, defaultFillComplexity: 0.44, defaultGhostNotes: 0.46, defaultX: 0.48, defaultY: 0.56)
+        ),
+        DrummerProfile(
+            id: "percussion_2", genre: .percussion, indexInGenre: 2,
+            name: "Kenji Sato", roleTitle: "Asian",
+            bio: "Taiko ensemble power and interlocking shime-daiko rolls blending deep odaiko weight with razor-sharp accents.",
+            traits: DrummerTraits(timingBiasMs: -0.6, ghostAffinity: 0.46, hatOpenness: 0.38, tomFillBias: 0.92, ridePreference: 0.42, doubleKickAffinity: 0.38,
+                                  defaultHumanize: 0.28, defaultSwing: 0.04, defaultFillAmount: 0.50, defaultFillComplexity: 0.64, defaultGhostNotes: 0.36, defaultX: 0.58, defaultY: 0.76)
         ),
     ]
 

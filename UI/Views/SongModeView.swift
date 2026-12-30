@@ -213,6 +213,30 @@ public struct SongModeView: View {
             }
             .buttonStyle(.plain)
 
+            // Progressive Build / Crescendo toggle for this Song Block
+            Button {
+                var updated = block
+                updated.crescendo.toggle()
+                vm.updateSongBlock(updated)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text("BUILD")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                }
+                .foregroundColor(block.crescendo ? .white : DrumXYTheme.textMuted)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(block.crescendo ? DrumXYTheme.purple : DrumXYTheme.background)
+                .overlay(
+                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
+                        .stroke(block.crescendo ? DrumXYTheme.purpleBright : DrumXYTheme.hairline, lineWidth: 1)
+                )
+                .cornerRadius(DrumXYTheme.cornerSmall)
+            }
+            .buttonStyle(.plain)
+
             // Section Role Picker (drives Smart Song Transition Logic!)
             Menu {
                 ForEach(SongSectionRole.allCases) { role in

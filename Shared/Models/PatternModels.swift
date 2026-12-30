@@ -298,17 +298,20 @@ public struct SongBlock: Codable, Equatable, Identifiable {
     public var bars: Int            // 1, 2, 4, 8, 12, 16
     public var sectionRole: SongSectionRole
     public var transitionStyle: SongTransitionStyle
+    public var crescendo: Bool      // Progressive bar-by-bar Build / Crescendo swell across this block
 
     public init(id: UUID = UUID(),
                 slotIndex: Int,
                 bars: Int = 4,
                 sectionRole: SongSectionRole,
-                transitionStyle: SongTransitionStyle = .auto) {
+                transitionStyle: SongTransitionStyle = .auto,
+                crescendo: Bool = false) {
         self.id = id
         self.slotIndex = max(0, min(19, slotIndex))
         self.bars = max(1, min(32, bars))
         self.sectionRole = sectionRole
         self.transitionStyle = transitionStyle
+        self.crescendo = crescendo
     }
 
     public init(from decoder: Decoder) throws {
@@ -318,6 +321,7 @@ public struct SongBlock: Codable, Equatable, Identifiable {
         self.bars = try c.decode(Int.self, forKey: .bars)
         self.sectionRole = try c.decode(SongSectionRole.self, forKey: .sectionRole)
         self.transitionStyle = try c.decodeIfPresent(SongTransitionStyle.self, forKey: .transitionStyle) ?? .auto
+        self.crescendo = try c.decodeIfPresent(Bool.self, forKey: .crescendo) ?? false
     }
 }
 

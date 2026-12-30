@@ -30,6 +30,7 @@ public enum FillStyle: String, Codable {
     case synthTomRun
     case industrialStomp
     case edmBuild
+    case percussionRoll
 }
 
 public struct DrumPatternDefinition: Identifiable, Equatable {
@@ -52,8 +53,8 @@ public struct DrumPatternDefinition: Identifiable, Equatable {
     public var isDrummerUnique: Bool { drummerId != nil }
 }
 
-/// Holds the full 720-pattern catalog:
-/// 12 Genres x (15 Genre Patterns + 3 Drummers x 15 Drummer-Unique Patterns) = 720 named patterns.
+/// Holds the full 780-pattern catalog:
+/// 13 Genres x (15 Genre Patterns + 3 Drummers x 15 Drummer-Unique Patterns) = 780 named patterns.
 public final class PatternLibrary {
     public static let shared = PatternLibrary()
 
@@ -64,7 +65,7 @@ public final class PatternLibrary {
 
     private init() {
         var built: [DrumPatternDefinition] = []
-        built.reserveCapacity(720)
+        built.reserveCapacity(780)
 
         for genre in DrumGenre.allCases {
             // 15 Genre Patterns
@@ -191,6 +192,7 @@ public final class PatternLibrary {
         case .synthpop: return .synthTomRun
         case .industrial: return .industrialStomp
         case .edm: return .edmBuild
+        case .percussion: return .percussionRoll
         }
     }
 
@@ -290,6 +292,25 @@ public final class PatternLibrary {
             } else if drummer.genre == .postPunk && idx % 3 == 1 {
                 // Floor-tom tribal accenting
                 for step in [0, 6, 8, 14, 16, 22, 24, 30] { tf[step] = max(tf[step], 2) }
+            } else if drummer.genre == .percussion {
+                // Tailor drummer-unique percussion patterns to each world tradition
+                switch drummer.indexInGenre {
+                case 0: // Tariq Haddad — Middle Eastern (Darbuka / Maqsum / Baladi doum-tek-ka)
+                    k[0] = 3; k[6] = max(k[6], 2); k[16] = 3; k[22] = max(k[22], 2)
+                    th[2] = max(th[2], 2); th[10] = max(th[10], 2); th[18] = max(th[18], 2); th[26] = max(th[26], 2)
+                    s[12] = max(s[12], 2); s[15] = max(s[15], 1); s[28] = max(s[28], 2); s[31] = max(s[31], 1)
+                    if idx % 3 == 0 { hat = .sixteenth }
+                case 1: // Maeve Brennan — Folk (Bodhrán / Frame Drum lilt)
+                    tf[0] = 3; tf[6] = max(tf[6], 2); tf[8] = max(tf[8], 2); tf[16] = 3; tf[24] = max(tf[24], 2)
+                    tm[4] = max(tm[4], 2); tm[12] = max(tm[12], 2); tm[20] = max(tm[20], 2); tm[28] = max(tm[28], 2)
+                    hat = (idx % 2 == 0) ? .floorTomDrive : .pedalChug
+                default: // Kenji Sato — Asian (Taiko Odaiko + Shime-daiko interlocking rolls)
+                    k[0] = 3; tf[0] = 3; tf[8] = max(tf[8], 3); k[16] = 3; tf[16] = 3
+                    th[4] = max(th[4], 2); th[6] = max(th[6], 2); th[12] = max(th[12], 3); th[14] = max(th[14], 2)
+                    tm[24] = max(tm[24], 3); tm[26] = max(tm[26], 2); tf[28] = max(tf[28], 3)
+                    if idx % 3 == 1 { cr[0] = 3; cr[16] = 2 }
+                    hat = (idx % 2 == 0) ? .floorTomDrive : .quarter
+                }
             }
 
             let macros = MacroSettings(
@@ -552,10 +573,29 @@ public final class PatternLibrary {
                 PatternSeed("Festival Snare Lift", "Pre-Drop", k: "X...X...X...X...|X...X...X...X...", s: "X...X...X...X...|X.X.X.X.X.X.X.X.", h: .offbeatOpen, x: 0.74, y: 0.86),
                 PatternSeed("Peak-Time Warehouse", "Climax", k: "X...X...X...X...|X...X.m.X...X.m.", s: "....X.......X...|....X.......X...", h: .rideEighth, cr: "X.......X.......X.......X.......", x: 0.72, y: 0.92)
             ]
+
+        case .percussion:
+            return [
+                PatternSeed("Maqsum Classic", "Middle East", k: "X.....X.........|X.....X.........", s: "..m.....m...X..g|..m.....m...X..g", h: .sixteenth, th: "..X...g...X...g.|..X...g...X...g.", tf: "X.....X.........|X.....X.........", cr: "................................", x: 0.54, y: 0.64, ghost: 0.48),
+                PatternSeed("Baladi Groove", "Middle East", k: "X.X.....X.......|X.X.....X.......", s: "....m..g....X.g.|....m..g....X.g.", h: .sixteenth, th: "....X.....m...X.|....X.....m...X.", tf: "X.X.....X.......|X.X.....X.......", cr: "................................", x: 0.56, y: 0.66, ghost: 0.52),
+                PatternSeed("Saidi Stride", "Middle East", k: "X.......X.X.....|X.......X.X.....", s: "....X..g....X.g.|....X..g....X.g.", h: .sixteenth, th: "..g.X..g....X.g.|..g.X..g....X.g.", tf: "X.......X.X.....|X.......X.X.....", cr: "................................", x: 0.58, y: 0.68, ghost: 0.50),
+                PatternSeed("Malfuf Sprint", "Middle East", k: "X.....m.X.....m.|X.....m.X.....m.", s: "...X..m....X..m.|...X..m....X..m.", h: .sixteenth, th: "...X..X....X..X.|...X..X....X..X.", tf: "X.......X.......|X.......X.......", cr: "................................", x: 0.62, y: 0.70, ghost: 0.42),
+                PatternSeed("Ayub Trance", "Middle East", k: "X.....X.X.....X.|X.....X.X.....X.", s: "....m..g....m..g|....m..g....m..g", h: .pedalChug, tm: "....X.......X...", tf: "X.....X.X.....X.|X.....X.X.....X.", cr: "................................", x: 0.50, y: 0.62, ghost: 0.44),
+                PatternSeed("Bodhrán Lilt", "Folk", k: "X.....m.X.......|X.....m.X...m...", s: "....m..g....X.g.|....m..g....X...", h: .floorTomDrive, tm: "..g.X..g..g.X..g|..g.X..g..g.X..g", tf: "X.....X.X.....m.|X.....X.X.......", cr: "................................", x: 0.48, y: 0.58, swing: 0.24, ghost: 0.46),
+                PatternSeed("Appalachian Stomp", "Folk", k: "X...X...X...X...|X...X...X...X...", s: "....X.......X...|....X.......X..g", h: .pedalChug, tm: "......m.......m.", tf: "X...X...X...X...|X...X...X...X...", cr: "................................", x: 0.44, y: 0.64, swing: 0.16, ghost: 0.36),
+                PatternSeed("Campfire Frame Drum", "Folk", k: "X..m....X..m....|X..m....X.......", s: "....m..g....m..g|....m..g....m...", h: .floorTomDrive, th: "..g...g...g...g.", tm: "....X.......X...", tf: "X..m....X..m....|X..m....X.......", cr: "................................", x: 0.46, y: 0.54, swing: 0.18, ghost: 0.48),
+                PatternSeed("Celtic Reel Pulse", "Folk", k: "X.....X...X.....|X.....X...X...m.", s: "....X..g....X.g.|....X..g....X.g.", h: .eighth, th: "..m...m...m...m.", tf: "X.....X...X.....|X.....X...X.....", cr: "................................", x: 0.58, y: 0.62, swing: 0.20, ghost: 0.44),
+                PatternSeed("Acoustic Roots Brush", "Folk", k: "X.......X..m....|X.....m.X.......", s: "....m.g.g..gm.g.|....m.g.g..gm...", h: .sixteenth, tm: "......m.......m.", tf: "X.......X.......|X.......X.......", cr: "................................", x: 0.48, y: 0.50, swing: 0.22, ghost: 0.58),
+                PatternSeed("Odaiko Thunder", "Asian Taiko", k: "X.......X...X...|X.......X.X.....", s: "....m.......X...|....m.......X...", h: .floorTomDrive, th: "..m.X.m...m.X.m.", tm: "......m.......m.", tf: "X.......X...X...|X.......X.X.....", cr: "X...............................", x: 0.56, y: 0.80, ghost: 0.32),
+                PatternSeed("Matsuri Festival", "Asian Taiko", k: "X.m.X...X.m.X...|X.m.X...X.m.X.m.", s: "....X..g....X..g|....X..g....X...", h: .quarter, th: "X.m.X.m.X.m.X.m.|X.m.X.m.X.m.X.m.", tm: "..m...m...m...m.", tf: "X...X...X...X...|X...X...X...X...", cr: "X...............X...............", x: 0.68, y: 0.82, ghost: 0.36),
+                PatternSeed("Shime-Daiko Interlock", "Asian Taiko", k: "X.....X.X.......|X.....X.X.....m.", s: "..m.X..g..m.X..g|..m.X..g..m.X...", h: .floorTomDrive, th: "X.g.X.g.X.g.X.g.|X.g.X.g.X.g.X.g.", tm: "....X.......X...", tf: "X.....X.X.......|X.....X.X.......", cr: "................................", x: 0.66, y: 0.74, ghost: 0.44),
+                PatternSeed("Zen Temple Pulse", "Asian", k: "X...............|X.......m.......", s: "........m.......|........m.......", h: .quarter, th: "............m...", tm: "......m.........", tf: "X.......X.......|X.......X.......", cr: "X...............................", x: 0.32, y: 0.56, ghost: 0.24),
+                PatternSeed("Silk Road Ensemble", "World Perc", k: "X..m..X...X.....|X..m..X...X..m..", s: "....X..g....X.g.|....X..g....X...", h: .sixteenth, th: "..m...m...m...m.", tm: "....m.....m.....", tf: "X.....X...X.....|X.....X...X.....", cr: "X...............................", x: 0.64, y: 0.72, ghost: 0.48)
+            ]
         }
     }
 
-    // MARK: - 540 Unique Drummer Pattern Names (36 Drummers x 15 Names)
+    // MARK: - 585 Unique Drummer Pattern Names (39 Drummers x 15 Names)
     private static func drummerUniqueNames(for drummer: DrummerProfile) -> [String] {
         switch drummer.id {
         // ROCK
@@ -616,7 +656,12 @@ public final class PatternLibrary {
         // EDM
         case "edm_0": return ["Nova Mainstage", "Festival Four", "Crisp Offbeat", "Peak House", "Anthem Build", "Laser Drop", "Club Lock", "Big Room 4/4", "Euphoric Lift", "Hands Up", "Ibiza Pulse", "Sunset House", "Rolling Four", "Mainroom", "Afterglow"]
         case "edm_1": return ["Flux 2-Step", "UKG Shuffle", "Future Break", "Nimble 16th", "Syncopated Club", "Liquid Groove", "Skippy Hat", "Garage Swing", "Modern Break", "Fluid Pocket", "Kinetic Step", "Crisp Ghost", "Bassline 2-Step", "Neon Break", "Hyperflux"]
-        default:       return ["Volt Halftime", "Seismic Drop", "Trap Hat Roll", "Sub Heavy", "Bassline Slam", "Tom Drop", "Cavernous Beat", "Rapid 16th", "Festival Bass", "Dubstep Weight", "Dark Halftime", "Voltage Surge", "Heavy Roll", "Peak Drop", "Shockwave"]
+        case "edm_2": return ["Volt Halftime", "Seismic Drop", "Trap Hat Roll", "Sub Heavy", "Bassline Slam", "Tom Drop", "Cavernous Beat", "Rapid 16th", "Festival Bass", "Dubstep Weight", "Dark Halftime", "Voltage Surge", "Heavy Roll", "Peak Drop", "Shockwave"]
+
+        // PERCUSSION (Middle Eastern, Folk, Asian)
+        case "percussion_0": return ["Cairo Maqsum", "Desert Baladi", "Nile Saidi", "Alexandria Malfuf", "Sufi Ayub", "Zaffa Procession", "Darbuka Spark", "Riq Shimmer", "Levant Sync", "Shiftetelli 4", "Khaleeji Sway", "Bazaar Rush", "Amber Doum", "Oasis Trance", "Sahara Finale"]
+        case "percussion_1": return ["Highland Bodhrán", "Hearth Stomp", "Timber Frame", "Meadow Lilt", "Celtic Jig-4", "Lantern Brush", "Barnwood Groove", "Fiddle Pocket", "Riverbank Roll", "Acoustic Pulse", "Harvest Clap", "Moorland Tom", "Pinewood Skip", "Fireside Sway", "Folk Finale"]
+        default:             return ["Odaiko Dawn", "Kyoto Matsuri", "Shime Interlock", "Bamboo Strike", "Samurai March", "Gamelan Cycle", "Temple Gong", "Koto Pulse", "Cedar Taiko", "Storm Ensemble", "Red Gate Drive", "Mountain Echo", "Paper Lantern", "Imperial Roll", "Taiko Climax"]
         }
     }
 }

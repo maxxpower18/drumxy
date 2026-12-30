@@ -137,7 +137,8 @@ public final class PresetStore {
             makePreset(name: "Cathedral Gothic Metal", genre: .gothicMetal, drummerIdx: 1),
             makePreset(name: "Neon 80s Synthpop", genre: .synthpop, drummerIdx: 0, kit: KitMap.oneShotElectronic()),
             makePreset(name: "Foundry Industrial", genre: .industrial, drummerIdx: 0, kit: KitMap.oneShotElectronic()),
-            makePreset(name: "Mainstage EDM", genre: .edm, drummerIdx: 0, kit: KitMap.oneShotElectronic())
+            makePreset(name: "Mainstage EDM", genre: .edm, drummerIdx: 0, kit: KitMap.oneShotElectronic()),
+            makePreset(name: "World Percussion Session", genre: .percussion, drummerIdx: 0)
         ]
     }()
 }
