@@ -371,14 +371,14 @@ public enum PatternGenerator {
                 return PhraseContour(intensityBoost: 0.025, complexityBoost: 0.035, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.36)
             case 3: // Bar 4: Mid-phrase turnaround
                 return PhraseContour(intensityBoost: 0.04, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 4: // Bar 5: Opened-up second half of 8-bar phrase
-                return PhraseContour(intensityBoost: 0.055, complexityBoost: 0.06, hatPickupLift: intensity > 0.62, pickupOpenHatOnBeat4And: false)
+            case 4: // Bar 5: Subtle second-half lift (preserves closed/open hat character)
+                return PhraseContour(intensityBoost: 0.045, complexityBoost: 0.03, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             case 5: // Bar 6: Driving second-half groove
-                return PhraseContour(intensityBoost: 0.045, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+                return PhraseContour(intensityBoost: 0.040, complexityBoost: 0.025, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             case 6: // Bar 7: Pre-climax lift into Bar 8
-                return PhraseContour(intensityBoost: 0.07, complexityBoost: 0.075, hatPickupLift: intensity > 0.56, pickupOpenHatOnBeat4And: intensity > 0.30)
+                return PhraseContour(intensityBoost: 0.060, complexityBoost: 0.04, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.35)
             default: // Bar 8: Full phrase resolution into Bar 8 fill
-                return PhraseContour(intensityBoost: 0.09, complexityBoost: 0.09, hatPickupLift: intensity > 0.50, pickupOpenHatOnBeat4And: false)
+                return PhraseContour(intensityBoost: 0.075, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             }
         } else {
             switch bar % 4 {
@@ -387,9 +387,9 @@ public enum PatternGenerator {
             case 1: // Bar 2: Relaxed pocket
                 return PhraseContour(intensityBoost: -0.02, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             case 2: // Bar 3: Subtle lift + open-hat pickup on beat 4-&
-                return PhraseContour(intensityBoost: 0.035, complexityBoost: 0.045, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.34)
+                return PhraseContour(intensityBoost: 0.035, complexityBoost: 0.03, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.38)
             default: // Bar 4: Phrase turnaround leading into fill
-                return PhraseContour(intensityBoost: 0.06, complexityBoost: 0.065, hatPickupLift: intensity > 0.64, pickupOpenHatOnBeat4And: false)
+                return PhraseContour(intensityBoost: 0.055, complexityBoost: 0.04, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             }
         }
     }

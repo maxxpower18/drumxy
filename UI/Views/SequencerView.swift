@@ -2,10 +2,12 @@ import SwiftUI
 
 /// Material 3 Dark full 4-bar (64-step) or 8-bar (128-step) visual Sequencer
 /// with direct Kick & Snare ONLY drawing (Requirement 4) and synced Lock K/S state.
+/// In "All 8B" mode, renders Bars 1–4 and Bars 5–8 as two clean full-width stacked banks
+/// so all 8 bars are completely visible and drawable with zero horizontal scroll conflict.
 public struct SequencerView: View {
     @ObservedObject public var vm: DrumXYViewModel
     @State private var brushLevel: Int = 3 // 3=Loud, 2=Normal, 1=Ghost, 0=Erase
-    @State private var selectedBarPage: Int? = nil // nil = All 4 or 8 bars; 0..3 = 2-bar zoom
+    @State private var selectedBarPage: Int? = nil // nil = All 4 or 8 bars; 0..3 = zoomed 2-bar view
 
     public init(vm: DrumXYViewModel) {
         self.vm = vm
@@ -15,15 +17,25 @@ public struct SequencerView: View {
         vm.previewGrid.barCount
     }
 
-    private var visibleStepRange: Range<Int> {
+    /// Returns one 2-bar range when zoomed, one 4-bar bank for All 4B,
+    /// or two stacked 4-bar banks (Bars 1–4 + Bars 5–8) for All 8B!
+    private var visibleBankRanges: [(title: String, range: Range<Int>)] {
         let total = vm.previewGrid.stepCount
         if let page = selectedBarPage {
             let start = page * 32
             if start < total {
-                return start..<min(total, start + 32)
+                let startBar = page * 2 + 1
+                let endBar = min(totalBars, startBar + 1)
+                return [("Bars \(startBar)–\(endBar)", start..<min(total, start + 32))]
             }
         }
-        return 0..<total
+        if totalBars == 8 && total >= 128 {
+            return [
+                ("Bars 1–4", 0..<64),
+                ("Bars 5–8", 64..<128)
+            ]
+        }
+        return [("Bars 1–\(totalBars)", 0..<total)]
     }
 
     private var lanes: [(DrumPartGroup, String, Bool)] {
@@ -47,7 +59,7 @@ public struct SequencerView: View {
     }
 
     public var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical, showsIndicators: true) {
             VStack(spacing: 12) {
                 // Header toolbar panel
                 VStack(spacing: 10) {
@@ -175,8 +187,10 @@ public struct SequencerView: View {
                 .background(DrumXYTheme.surfaceContainerLow)
                 .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
 
-                // Full 4-Bar (64-step) or 8-Bar (128-step) Matrix Card
-                sequencerMatrixCard
+                // Full-width Matrix Bank(s): 1 bank for 4B or 2B zoom; 2 stacked banks (Bars 1–4 & Bars 5–8) for All 8B!
+                ForEach(Array(visibleBankRanges.enumerated()), id: \.offset) { _, bank in
+                    sequencerMatrixCard(bankTitle: bank.title, range: bank.range)
+                }
 
                 // Quiet Legend footer
                 HStack(spacing: 16) {
@@ -200,84 +214,83 @@ public struct SequencerView: View {
         }
     }
 
-    // MARK: - Matrix Card (Pinned Left Part Labels + Horizontally Scrollable Full 4B/8B Grid)
-    private var sequencerMatrixCard: some View {
-        let range = visibleStepRange
-        let stepCount = range.count
-        let isZoomedTwoBar = (selectedBarPage != nil)
-        let minStepWidth: CGFloat = isZoomedTwoBar ? 22 : 19
+    // MARK: - Single Matrix Bank Card (Full-width fit, zero horizontal scroll conflict!)
+    private func sequencerMatrixCard(bankTitle: String, range: Range<Int>) -> some View {
+        let isPlayheadInBank = vm.isPlaying && range.contains(vm.currentStep)
 
-        return HStack(alignment: .top, spacing: 10) {
-            // Fixed Left Column: Part labels + mute + Custom/Auto indicator
-            VStack(spacing: 6) {
-                Text("Part")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(DrumXYTheme.onSurfaceMuted)
-                    .frame(height: 18, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1)
-
-                ForEach(lanes, id: \.0) { group, label, editable in
-                    laneHeaderCell(group: group, label: label, editable: editable)
+        return VStack(alignment: .leading, spacing: 8) {
+            if visibleBankRanges.count > 1 {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(isPlayheadInBank ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted.opacity(0.45))
+                        .frame(width: 6, height: 6)
+                    Text(bankTitle)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundColor(isPlayheadInBank ? DrumXYTheme.primary : DrumXYTheme.onSurfaceVariant)
+                    Spacer()
                 }
             }
-            .frame(width: 96)
 
-            // Right Grid
-            GeometryReader { geo in
-                let desiredWidth = max(geo.size.width, CGFloat(stepCount) * minStepWidth)
-                ScrollView(.horizontal, showsIndicators: !isZoomedTwoBar) {
-                    VStack(spacing: 6) {
-                        // Bar & Beat Ruler
-                        HStack(spacing: 2) {
-                            ForEach(range, id: \.self) { step in
-                                let isPlayhead = vm.isPlaying && (vm.currentStep == step)
-                                let isFill = vm.previewGrid.fillStepIndices.contains(step)
-                                let isFillStart = isFill && !vm.previewGrid.fillStepIndices.contains(step - 1)
-                                let barNum = (step / 16) + 1
-                                let beatInBar = ((step % 16) / 4) + 1
-                                let isBarStart = (step % 16 == 0)
-                                let isBeatStart = (step % 4 == 0)
-                                let label: String = {
-                                    if isFillStart { return vm.activeSlot.fillType == .silentStop ? "Stop" : "Fill" }
-                                    if isBarStart { return "B\(barNum)" }
-                                    if isBeatStart { return ".\(beatInBar)" }
-                                    return ""
-                                }()
-                                Text(label)
-                                    .font(.system(size: isBarStart || isFillStart ? 10 : 9, weight: isBarStart || isFillStart ? .semibold : .medium).monospacedDigit())
-                                    .foregroundColor(isPlayhead ? DrumXYTheme.onSurface : (isFill ? DrumXYTheme.primary : (isBarStart ? DrumXYTheme.onSurface : DrumXYTheme.onSurfaceMuted)))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 1)
-                                    .background(isFill ? DrumXYTheme.primaryContainer.opacity(0.45) : Color.clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                            }
-                        }
-                        .frame(height: 18)
+            HStack(alignment: .top, spacing: 10) {
+                // Fixed Left Column: Part labels + mute + Custom/Auto indicator
+                VStack(spacing: 5) {
+                    Text("Part")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                        .frame(height: 18, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1)
+                    Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1)
 
-                        // Step rows
-                        ForEach(lanes, id: \.0) { group, _, editable in
-                            stepRowGrid(group: group, editable: editable, range: range, totalWidth: desiredWidth)
+                    ForEach(lanes, id: \.0) { group, label, editable in
+                        laneHeaderCell(group: group, label: label, editable: editable)
+                    }
+                }
+                .frame(width: 92)
+
+                // Right Grid: fits container width cleanly (64 steps for 4-bar bank, 32 steps for 2-bar zoom)
+                VStack(spacing: 5) {
+                    // Bar & Beat Ruler
+                    HStack(spacing: 1.5) {
+                        ForEach(range, id: \.self) { step in
+                            let isPlayhead = vm.isPlaying && (vm.currentStep == step)
+                            let isFill = vm.previewGrid.fillStepIndices.contains(step)
+                            let isFillStart = isFill && !vm.previewGrid.fillStepIndices.contains(step - 1)
+                            let barNum = (step / 16) + 1
+                            let beatInBar = ((step % 16) / 4) + 1
+                            let isBarStart = (step % 16 == 0)
+                            let isBeatStart = (step % 4 == 0)
+                            let label: String = {
+                                if isFillStart { return vm.activeSlot.fillType == .silentStop ? "S" : "F" }
+                                if isBarStart { return "B\(barNum)" }
+                                if isBeatStart && range.count <= 32 { return ".\(beatInBar)" }
+                                return ""
+                            }()
+                            Text(label)
+                                .font(.system(size: isBarStart || isFillStart ? 9.5 : 8.5, weight: isBarStart || isFillStart ? .semibold : .medium).monospacedDigit())
+                                .foregroundColor(isPlayhead ? DrumXYTheme.onSurface : (isFill ? DrumXYTheme.primary : (isBarStart ? DrumXYTheme.onSurface : DrumXYTheme.onSurfaceMuted)))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(isFill ? DrumXYTheme.primaryContainer.opacity(0.45) : Color.clear)
+                                .clipShape(RoundedRectangle(cornerRadius: 2))
                         }
                     }
-                    .frame(width: desiredWidth)
+                    .frame(height: 18)
+
+                    Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1)
+
+                    // Step rows
+                    ForEach(lanes, id: \.0) { group, _, editable in
+                        stepRowGrid(group: group, editable: editable, range: range)
+                    }
                 }
+                .frame(maxWidth: .infinity)
             }
-            .frame(height: matrixTotalHeight)
         }
         .padding(14)
         .background(DrumXYTheme.surfaceContainerLow)
         .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
-    }
-
-    private var matrixTotalHeight: CGFloat {
-        let laneHeights: CGFloat = lanes.reduce(0) { acc, item in
-            acc + (item.2 ? 40 : 28) + 6
-        }
-        return 18 + 1 + 12 + laneHeights
     }
 
     private func laneHeaderCell(group: DrumPartGroup, label: String, editable: Bool) -> some View {
@@ -297,7 +310,7 @@ public struct SequencerView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
-                    .font(.system(size: 12, weight: editable ? .semibold : .medium))
+                    .font(.system(size: 11.5, weight: editable ? .semibold : .medium))
                     .foregroundColor(muted ? DrumXYTheme.onSurfaceMuted : DrumXYTheme.onSurface)
                     .lineLimit(1)
 
@@ -307,28 +320,29 @@ public struct SequencerView: View {
                         else if group == .snare { vm.toggleCustomSnareLock() }
                     } label: {
                         Text(isCustomLocked ? "Custom" : "Draw")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 9.5, weight: .medium))
                             .foregroundColor(isCustomLocked ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
                     }
                     .buttonStyle(.plain)
                 } else {
                     Text("Auto")
-                        .font(.system(size: 10))
+                        .font(.system(size: 9.5))
                         .foregroundColor(DrumXYTheme.onSurfaceMuted)
                 }
             }
             Spacer(minLength: 0)
         }
-        .frame(height: editable ? 40 : 28)
+        .frame(height: editable ? 38 : 24)
     }
 
-    private func stepRowGrid(group: DrumPartGroup, editable: Bool, range: Range<Int>, totalWidth: CGFloat) -> some View {
+    @ViewBuilder
+    private func stepRowGrid(group: DrumPartGroup, editable: Bool, range: Range<Int>) -> some View {
         let muted = vm.activeSlot.mutedGroups.contains(group)
         let steps = vm.previewGrid.lanes[group] ?? Array(repeating: 0, count: vm.previewGrid.stepCount)
         let count = max(1, range.count)
-        let cellW = totalWidth / CGFloat(count)
+        let rowH: CGFloat = editable ? 38 : 24
 
-        return HStack(spacing: 2) {
+        let rowContent = HStack(spacing: 1.5) {
             ForEach(range, id: \.self) { step in
                 let vel = (step < steps.count) ? steps[step] : 0
                 let isPlayhead = vm.isPlaying && (vm.currentStep == step)
@@ -337,10 +351,10 @@ public struct SequencerView: View {
                 let isBeat = (step % 4 == 0)
 
                 ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: 3)
                         .fill(
                             isPlayhead
-                                ? DrumXYTheme.primary.opacity(0.24)
+                                ? DrumXYTheme.primary.opacity(0.28)
                                 : (isFill
                                     ? DrumXYTheme.primaryContainer.opacity(0.32)
                                     : (isBeat ? DrumXYTheme.surfaceContainerHigh : DrumXYTheme.surfaceBar))
@@ -355,31 +369,41 @@ public struct SequencerView: View {
 
                     if vel > 0 && !muted {
                         let frac = max(0.24, min(1.0, CGFloat(vel) / 127.0))
-                        RoundedRectangle(cornerRadius: 3)
+                        RoundedRectangle(cornerRadius: 2)
                             .fill(editable ? DrumXYTheme.primary : DrumXYTheme.accentViolet)
-                            .frame(height: max(6, (editable ? 34 : 22) * frac))
-                            .padding(2)
+                            .frame(height: max(5, (rowH - 4) * frac))
+                            .padding(1.5)
                     }
                 }
             }
         }
-        .frame(height: editable ? 40 : 28)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    guard editable else { return }
-                    let localIdx = max(0, min(count - 1, Int(value.location.x / max(1, cellW))))
-                    let stepIdx = range.lowerBound + localIdx
-                    if value.translation.width == 0 && value.translation.height == 0 {
-                        if group == .kick { vm.cycleCustomKickStep(stepIdx) }
-                        else if group == .snare { vm.cycleCustomSnareStep(stepIdx) }
-                    } else {
-                        if group == .kick { vm.setCustomKickStep(stepIdx, level: brushLevel) }
-                        else if group == .snare { vm.setCustomSnareStep(stepIdx, level: brushLevel) }
-                    }
-                }
-        )
+        .frame(height: rowH)
+
+        if editable {
+            GeometryReader { geo in
+                let cellW = max(1, geo.size.width / CGFloat(count))
+                rowContent
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let localIdx = max(0, min(count - 1, Int(value.location.x / cellW)))
+                                let stepIdx = range.lowerBound + localIdx
+                                if value.translation.width == 0 && value.translation.height == 0 {
+                                    if group == .kick { vm.cycleCustomKickStep(stepIdx) }
+                                    else if group == .snare { vm.cycleCustomSnareStep(stepIdx) }
+                                } else {
+                                    if group == .kick { vm.setCustomKickStep(stepIdx, level: brushLevel) }
+                                    else if group == .snare { vm.setCustomSnareStep(stepIdx, level: brushLevel) }
+                                }
+                            }
+                    )
+            }
+            .frame(height: rowH)
+        } else {
+            // Read-only Auto lanes carry NO DragGesture so vertical page scrolling stays 100% smooth
+            rowContent
+        }
     }
 
     private func brushPill(_ title: String, level: Int) -> some View {

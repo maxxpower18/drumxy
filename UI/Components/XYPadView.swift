@@ -27,8 +27,6 @@ public struct XYPadView: View {
             let h = max(1, geo.size.height)
             let px = CGFloat(xValue) * w
             let py = CGFloat(1.0 - yValue) * h
-            let defX = CGFloat(defaultX) * w
-            let defY = CGFloat(1.0 - defaultY) * h
 
             ZStack {
                 // Deep obsidian pad surface inside tonal container
@@ -65,10 +63,6 @@ public struct XYPadView: View {
                     hy.move(to: CGPoint(x: 0, y: py))
                     hy.addLine(to: CGPoint(x: size.width, y: py))
                     ctx.stroke(hy, with: .color(DrumXYTheme.primary.opacity(0.28)), lineWidth: 1)
-
-                    // Pattern default ghost ring
-                    let defRect = CGRect(x: defX - 4.5, y: defY - 4.5, width: 9, height: 9)
-                    ctx.stroke(Path(ellipseIn: defRect), with: .color(DrumXYTheme.onSurfaceMuted.opacity(0.8)), lineWidth: 1.2)
                 }
 
                 // Clean sentence-case cardinal axis labels (no boxy pills)

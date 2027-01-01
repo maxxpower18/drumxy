@@ -405,83 +405,73 @@ public struct DrummerView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    // Time Feel dropdown chip
-                    Menu {
-                        ForEach(TimeFeelMode.allCases) { mode in
-                            Button {
-                                vm.setTimeFeel(mode)
-                            } label: {
-                                HStack {
-                                    Text(timeFeelFullName(mode))
-                                    if s.timeFeel == mode { Image(systemName: "checkmark") }
+                    // Time Feel dropdown chip (instant 1-tap Material 3 menu)
+                    M3MenuTrigger(
+                        title: "Time Feel",
+                        options: {
+                            TimeFeelMode.allCases.map { mode in
+                                M3MenuOption(title: timeFeelFullName(mode), isSelected: s.timeFeel == mode) {
+                                    vm.setTimeFeel(mode)
                                 }
                             }
                         }
-                    } label: {
+                    ) {
                         dropdownChip(prefix: "Time", value: s.timeFeel.rawValue, modified: s.timeFeel != .normal)
                     }
 
                     // Lead Hand dropdown chip
-                    Menu {
-                        ForEach(LeadHandOverride.allCases) { lead in
-                            Button {
-                                vm.setLeadHand(lead)
-                            } label: {
-                                HStack {
-                                    Text(lead.rawValue)
-                                    if s.leadHand == lead { Image(systemName: "checkmark") }
+                    M3MenuTrigger(
+                        title: "Lead Hand",
+                        options: {
+                            LeadHandOverride.allCases.map { lead in
+                                M3MenuOption(title: lead.rawValue, isSelected: s.leadHand == lead) {
+                                    vm.setLeadHand(lead)
                                 }
                             }
                         }
-                    } label: {
+                    ) {
                         dropdownChip(prefix: "Lead", value: s.leadHand.rawValue, modified: s.leadHand != .auto)
                     }
 
                     // Hand Subdivision Rate dropdown chip
-                    Menu {
-                        ForEach(HandSubdivisionOverride.allCases) { rate in
-                            Button {
-                                vm.setHandRate(rate)
-                            } label: {
-                                HStack {
-                                    Text(rate.rawValue)
-                                    if s.handRate == rate { Image(systemName: "checkmark") }
+                    M3MenuTrigger(
+                        title: "Lead Rate",
+                        options: {
+                            HandSubdivisionOverride.allCases.map { rate in
+                                M3MenuOption(title: rate.rawValue, isSelected: s.handRate == rate) {
+                                    vm.setHandRate(rate)
                                 }
                             }
                         }
-                    } label: {
+                    ) {
                         dropdownChip(prefix: "Rate", value: s.handRate.rawValue, modified: s.handRate != .auto)
                     }
 
                     // Fill Style dropdown chip
-                    Menu {
-                        ForEach(FillCharacterOverride.allCases) { ft in
-                            Button {
-                                vm.setFillType(ft)
-                            } label: {
-                                HStack {
-                                    Text(ft.rawValue)
-                                    if s.fillType == ft { Image(systemName: "checkmark") }
+                    M3MenuTrigger(
+                        title: "Fill Style",
+                        options: {
+                            FillCharacterOverride.allCases.map { ft in
+                                M3MenuOption(title: ft.rawValue, isSelected: s.fillType == ft) {
+                                    vm.setFillType(ft)
                                 }
                             }
                         }
-                    } label: {
+                    ) {
                         dropdownChip(prefix: "Fill", value: s.fillType.rawValue, modified: s.fillType != .auto)
                     }
 
                     // Crash Placement dropdown chip
-                    Menu {
-                        ForEach(CrashPlacementMode.allCases) { cp in
-                            Button {
-                                vm.setCrashPlacement(cp)
-                            } label: {
-                                HStack {
-                                    Text(cp.rawValue)
-                                    if s.crashPlacement == cp { Image(systemName: "checkmark") }
+                    M3MenuTrigger(
+                        title: "Crash Placement",
+                        options: {
+                            CrashPlacementMode.allCases.map { cp in
+                                M3MenuOption(title: cp.rawValue, isSelected: s.crashPlacement == cp) {
+                                    vm.setCrashPlacement(cp)
                                 }
                             }
                         }
-                    } label: {
+                    ) {
                         dropdownChip(prefix: "Crash", value: s.crashPlacement.rawValue, modified: s.crashPlacement != .auto)
                     }
 

@@ -84,20 +84,22 @@ public struct KitMapView: View {
     // MARK: - Top Toolbar
     private var kitMapToolbar: some View {
         HStack(spacing: 8) {
-            Menu {
-                Section("Factory OneShot Maps") {
-                    ForEach(KitMap.factoryKitMaps) { map in
-                        Button(map.name) { vm.applyKitMap(map) }
-                    }
-                }
-                if !vm.userKitMaps.isEmpty {
-                    Section("Saved Kit Maps") {
-                        ForEach(vm.userKitMaps) { map in
-                            Button(map.name) { vm.applyKitMap(map) }
+            M3MenuTrigger(
+                title: "Select Kit Map",
+                options: {
+                    let factory = KitMap.factoryKitMaps.map { map in
+                        M3MenuOption(id: "factory_\(map.id)", title: map.name, subtitle: "Factory", isSelected: vm.kitMap.name == map.name) {
+                            vm.applyKitMap(map)
                         }
                     }
+                    let user = vm.userKitMaps.map { map in
+                        M3MenuOption(id: "user_\(map.id)", title: map.name, subtitle: "Saved", isSelected: vm.kitMap.name == map.name) {
+                            vm.applyKitMap(map)
+                        }
+                    }
+                    return user + factory
                 }
-            } label: {
+            ) {
                 HStack(spacing: 6) {
                     Text("Kit Map")
                         .font(.system(size: 11.5))
@@ -132,13 +134,16 @@ public struct KitMapView: View {
 
             Spacer()
 
-            Menu {
-                ForEach(0..<16, id: \.self) { ch in
-                    Button("MIDI Channel \(ch + 1)") {
-                        vm.updateKitMapSettings { $0.midiChannel = ch }
+            M3MenuTrigger(
+                title: "MIDI Channel",
+                options: {
+                    (0..<16).map { ch in
+                        M3MenuOption(id: "ch_\(ch)", title: "MIDI Channel \(ch + 1)", isSelected: vm.kitMap.midiChannel == ch) {
+                            vm.updateKitMapSettings { $0.midiChannel = ch }
+                        }
                     }
                 }
-            } label: {
+            ) {
                 Text("Ch \(vm.kitMap.midiChannel + 1)")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundColor(DrumXYTheme.onSurfaceVariant)
@@ -219,16 +224,19 @@ public struct KitMapView: View {
                 .background(DrumXYTheme.surfaceContainerHigh)
                 .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusSmall))
 
-                Menu {
-                    ForEach(CustomPartGrooveMode.allCases) { mode in
-                        Button(mode.rawValue) {
-                            var updated = cfg
-                            updated.customGroove = mode
-                            if mode != .off { updated.enabled = true }
-                            vm.updateKitPart(updated)
+                M3MenuTrigger(
+                    title: "Custom Groove",
+                    options: {
+                        CustomPartGrooveMode.allCases.map { mode in
+                            M3MenuOption(title: mode.rawValue, isSelected: cfg.customGroove == mode) {
+                                var updated = cfg
+                                updated.customGroove = mode
+                                if mode != .off { updated.enabled = true }
+                                vm.updateKitPart(updated)
+                            }
                         }
                     }
-                } label: {
+                ) {
                     HStack(spacing: 4) {
                         Text(cfg.customGroove.rawValue)
                             .font(.system(size: 11.5, weight: .medium))

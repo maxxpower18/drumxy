@@ -125,7 +125,7 @@ final class DrumXYSmokeTests: XCTestCase {
             XCTAssertGreaterThan(pRes.events.count, 20)
         }
 
-        // 7. v1.5.0 Smarter 4/8-Bar Musical Phrasing: 8-bar loop builds subtly from Bars 1-2 into Bars 5-8
+        // 7. v1.6.0 Refined 4/8-Bar Musical Phrasing: subtle Bars 5-8 lift without breaking groove character
         var phraseSlot = PatternSlotState.defaultTwentySlots()[1]
         phraseSlot.macros.humanize = 0.0
         phraseSlot.macros.fillAmount = 0.0
@@ -135,9 +135,30 @@ final class DrumXYSmokeTests: XCTestCase {
         let secondHalfVels = phrase8.events.filter { $0.beatPosition >= 16.0 && $0.beatPosition < 32.0 }.map { Double($0.velocity) }
         let avgFirst = firstHalfVels.reduce(0, +) / Double(max(1, firstHalfVels.count))
         let avgSecond = secondHalfVels.reduce(0, +) / Double(max(1, secondHalfVels.count))
-        XCTAssertGreaterThan(avgSecond, avgFirst + 1.5, "8-bar phrasing should open up dynamically in Bars 5-8")
+        XCTAssertGreaterThan(avgSecond, avgFirst + 1.0, "8-bar phrasing should lift dynamically in Bars 5-8")
 
         song.isEnabled = false
+    }
+
+    @MainActor
+    func testM3DropdownPresenterSingleTapSelectAndDismiss() {
+        let presenter = M3DropdownPresenter()
+        XCTAssertFalse(presenter.isPresented)
+        var picked = ""
+        presenter.present(
+            title: "Lead Rate",
+            from: CGRect(x: 100, y: 200, width: 90, height: 32),
+            options: [
+                M3MenuOption(title: "Auto", isSelected: true) { picked = "Auto" },
+                M3MenuOption(title: "1/4", isSelected: false) { picked = "1/4" }
+            ]
+        )
+        XCTAssertTrue(presenter.isPresented)
+        XCTAssertEqual(presenter.options.count, 2)
+        presenter.options[1].action()
+        presenter.dismiss()
+        XCTAssertEqual(picked, "1/4")
+        XCTAssertFalse(presenter.isPresented)
     }
 
     @MainActor

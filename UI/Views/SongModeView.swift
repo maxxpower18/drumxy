@@ -219,16 +219,19 @@ public struct SongModeView: View {
             }
             .buttonStyle(.plain)
 
-            // Section Role Picker
-            Menu {
-                ForEach(SongSectionRole.allCases) { role in
-                    Button(role.rawValue) {
-                        var updated = block
-                        updated.sectionRole = role
-                        vm.updateSongBlock(updated)
+            // Section Role Picker (instant 1-tap Material 3 menu)
+            M3MenuTrigger(
+                title: "Section Role",
+                options: {
+                    SongSectionRole.allCases.map { role in
+                        M3MenuOption(title: role.rawValue, isSelected: block.sectionRole == role) {
+                            var updated = block
+                            updated.sectionRole = role
+                            vm.updateSongBlock(updated)
+                        }
                     }
                 }
-            } label: {
+            ) {
                 let highEnergy = (block.sectionRole == .chorus || block.sectionRole == .solo)
                 HStack(spacing: 4) {
                     Text(block.sectionRole.rawValue)
@@ -245,15 +248,18 @@ public struct SongModeView: View {
             }
 
             // Bars length picker
-            Menu {
-                ForEach([1, 2, 4, 8, 12, 16], id: \.self) { count in
-                    Button("\(count) Bars") {
-                        var updated = block
-                        updated.bars = count
-                        vm.updateSongBlock(updated)
+            M3MenuTrigger(
+                title: "Section Length",
+                options: {
+                    [1, 2, 4, 8, 12, 16].map { count in
+                        M3MenuOption(id: "bars_\(count)", title: "\(count) Bars", isSelected: block.bars == count) {
+                            var updated = block
+                            updated.bars = count
+                            vm.updateSongBlock(updated)
+                        }
                     }
                 }
-            } label: {
+            ) {
                 HStack(spacing: 4) {
                     Text("\(block.bars) bars")
                         .font(.system(size: 11.5, weight: .medium).monospacedDigit())
@@ -315,22 +321,18 @@ public struct SongModeView: View {
         HStack(spacing: 8) {
             Rectangle().fill(DrumXYTheme.outlineVariant).frame(width: 28, height: 1)
 
-            Menu {
-                ForEach(SongTransitionStyle.allCases) { style in
-                    Button {
-                        var updated = current
-                        updated.transitionStyle = style
-                        vm.updateSongBlock(updated)
-                    } label: {
-                        HStack {
-                            Text(style.rawValue)
-                            if current.transitionStyle == style {
-                                Image(systemName: "checkmark")
-                            }
+            M3MenuTrigger(
+                title: "Transition Style",
+                options: {
+                    SongTransitionStyle.allCases.map { style in
+                        M3MenuOption(title: style.rawValue, isSelected: current.transitionStyle == style) {
+                            var updated = current
+                            updated.transitionStyle = style
+                            vm.updateSongBlock(updated)
                         }
                     }
                 }
-            } label: {
+            ) {
                 HStack(spacing: 5) {
                     Text(text)
                         .font(.system(size: 11, weight: .medium))

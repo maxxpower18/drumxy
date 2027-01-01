@@ -8,3 +8,4 @@ build/
 *.xcuserdata
 xcuserdata/
 .swiftpm/
+*.mp4
