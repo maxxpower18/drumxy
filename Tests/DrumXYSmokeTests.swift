@@ -163,6 +163,57 @@ final class DrumXYSmokeTests: XCTestCase {
         XCTAssertFalse(vm.activeSlot.customKS.snareEnabled)
     }
 
+    func testSongModeBreakFillAndPerBlockCrashControl() {
+        let kit = KitMap.oneShotDefault()
+        var slots = PatternSlotState.defaultTwentySlots()
+        slots[2].macros.humanize = 0.0
+        slots[2].macros.swing = 0.0
+        slots[3].macros.humanize = 0.0
+        slots[3].macros.swing = 0.0
+
+        // 1. Pre-Chorus (4 bars = 0..16) -> 1-Bar Suspense Break (Silence + Last 2 Beats Fill = 16..20) -> Chorus (4 bars = 20..36)
+        let song = SongArrangement(isEnabled: true, loopSong: false, smartTransitions: true, blocks: [
+            SongBlock(slotIndex: 2, bars: 4, sectionRole: .preChorus, crashMode: .off),
+            SongBlock(kind: .breakFill, slotIndex: 3, breakDuration: .oneBar, breakEntry: .silence, breakPickupFill: .last2Beats, breakFillStyle: .snare),
+            SongBlock(slotIndex: 3, bars: 4, sectionRole: .chorus, crashMode: .every2Bars)
+        ])
+        let compiled = PatternGenerator.compileSong(slots: slots, song: song, kitMap: kit, tempo: 120.0)
+        XCTAssertEqual(compiled.totalBeats, 36.0, accuracy: 0.01)
+
+        // Pre-Chorus has crashMode == .off -> zero crashes in beats 0..<16
+        let preCrashes = compiled.events.filter { $0.beatPosition < 16.0 && $0.partIndex == DrumPartID.crash.partIndex }
+        XCTAssertEqual(preCrashes.count, 0)
+
+        // First 2 beats of the 1-bar break (16..<18) are pure suspense silence
+        let silentHalf = compiled.events.filter { $0.beatPosition >= 16.0 && $0.beatPosition < 18.0 }
+        XCTAssertEqual(silentHalf.count, 0)
+
+        // Last 2 beats of the 1-bar break (18..<20) play ONLY the snare pickup fill
+        let pickupHalf = compiled.events.filter { $0.beatPosition >= 18.0 && $0.beatPosition < 20.0 }
+        XCTAssertGreaterThan(pickupHalf.count, 3)
+
+        // Chorus has crashMode == .every2Bars -> Crash on Beat 20.0 (Bar 1) and Beat 28.0 (Bar 3)
+        let chorusCrashes = compiled.events.filter { $0.beatPosition >= 20.0 && $0.partIndex == DrumPartID.crash.partIndex }
+        XCTAssertEqual(chorusCrashes.count, 2)
+        XCTAssertTrue(chorusCrashes.contains { abs($0.beatPosition - 20.0) < 0.05 })
+        XCTAssertTrue(chorusCrashes.contains { abs($0.beatPosition - 28.0) < 0.05 })
+
+        // 2. Beat-level Break (2 Beats, Stop Hit on Beat 1 + Last 1 Beat Pickup Fill)
+        let beatBreakSong = SongArrangement(isEnabled: true, loopSong: false, smartTransitions: true, blocks: [
+            SongBlock(slotIndex: 2, bars: 4, sectionRole: .preChorus),
+            SongBlock(kind: .breakFill, slotIndex: 3, breakDuration: .twoBeats, breakEntry: .stopHit, breakPickupFill: .last1Beat, breakFillStyle: .tomCascade),
+            SongBlock(slotIndex: 3, bars: 4, sectionRole: .chorus, crashMode: .beat1)
+        ])
+        let beatCompiled = PatternGenerator.compileSong(slots: slots, song: beatBreakSong, kitMap: kit, tempo: 120.0)
+        XCTAssertEqual(beatCompiled.totalBeats, 34.0, accuracy: 0.01)
+        // Stop Hit fires Kick + Crash right at beat 16.0
+        XCTAssertTrue(beatCompiled.events.contains { abs($0.beatPosition - 16.0) < 0.02 && $0.partIndex == DrumPartID.crash.partIndex })
+        // Dead air in 16.25..<17.0, pickup fill in 17.0..<18.0, Chorus Crash at 18.0
+        XCTAssertFalse(beatCompiled.events.contains { $0.beatPosition >= 16.2 && $0.beatPosition < 17.0 })
+        XCTAssertTrue(beatCompiled.events.contains { $0.beatPosition >= 17.0 && $0.beatPosition < 18.0 })
+        XCTAssertTrue(beatCompiled.events.contains { abs($0.beatPosition - 18.0) < 0.05 && $0.partIndex == DrumPartID.crash.partIndex })
+    }
+
     @MainActor
     func testM3DropdownPresenterSingleTapSelectAndDismiss() {
         let presenter = M3DropdownPresenter()

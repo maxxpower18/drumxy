@@ -546,6 +546,32 @@ public final class DrumXYViewModel: ObservableObject {
         rebuildAndPushTimeline()
     }
 
+    /// Inserts a dedicated Suspense Break / Pickup Fill block (at end or directly after a specific index).
+    public func addSongBreakBlock(afterIndex: Int? = nil,
+                                  duration: BreakDuration = .oneBar,
+                                  entry: BreakEntryHit = .silence,
+                                  pickupFill: BreakPickupFill = .last2Beats) {
+        let breakBlock = SongBlock(
+            kind: .breakFill,
+            slotIndex: activeSlotIndex,
+            bars: 1,
+            sectionRole: .breakdown,
+            transitionStyle: .direct,
+            crescendo: false,
+            crashMode: .off,
+            breakDuration: duration,
+            breakEntry: entry,
+            breakPickupFill: pickupFill,
+            breakFillStyle: .auto
+        )
+        if let idx = afterIndex, idx >= 0 && idx < song.blocks.count {
+            song.blocks.insert(breakBlock, at: idx + 1)
+        } else {
+            song.blocks.append(breakBlock)
+        }
+        rebuildAndPushTimeline()
+    }
+
     public func removeSongBlock(id: UUID) {
         song.blocks.removeAll { $0.id == id }
         rebuildAndPushTimeline()
@@ -569,7 +595,19 @@ public final class DrumXYViewModel: ObservableObject {
     public func duplicateSongBlock(id: UUID) {
         guard let idx = song.blocks.firstIndex(where: { $0.id == id }) else { return }
         let src = song.blocks[idx]
-        let copy = SongBlock(slotIndex: src.slotIndex, bars: src.bars, sectionRole: src.sectionRole, transitionStyle: src.transitionStyle, crescendo: src.crescendo)
+        let copy = SongBlock(
+            kind: src.kind,
+            slotIndex: src.slotIndex,
+            bars: src.bars,
+            sectionRole: src.sectionRole,
+            transitionStyle: src.transitionStyle,
+            crescendo: src.crescendo,
+            crashMode: src.crashMode,
+            breakDuration: src.breakDuration,
+            breakEntry: src.breakEntry,
+            breakPickupFill: src.breakPickupFill,
+            breakFillStyle: src.breakFillStyle
+        )
         song.blocks.insert(copy, at: idx + 1)
         rebuildAndPushTimeline()
     }
@@ -689,13 +727,13 @@ public final class DrumXYViewModel: ObservableObject {
                     guard let self, self.standalonePlaying else { return }
                     let beatsPerSec = self.currentTempo / 60.0
                     self.standaloneBeat += beatsPerSec * (1.0 / 30.0)
-                    let totalBeats = self.song.isEnabled ? Double(max(1, self.song.totalBars) * 4) : Double(self.exportBarCount * 4)
+                    let totalBeats = self.song.isEnabled ? max(1.0, self.song.totalBeats) : Double(self.exportBarCount * 4)
                     if self.standaloneBeat >= totalBeats { self.standaloneBeat = 0 }
                     self.isPlaying = true
                     let totalSteps = self.exportBarCount * 16
                     self.currentStep = Int(floor(self.standaloneBeat * 4.0)) % max(16, totalSteps)
                     self.currentBar = Int(floor(self.standaloneBeat / 4.0))
-                    self.updateActiveSongBlock(forBar: self.currentBar)
+                    self.updateActiveSongBlock(forBeat: self.standaloneBeat)
                 }
             }
         } else {
@@ -839,7 +877,7 @@ public final class DrumXYViewModel: ObservableObject {
                     }
                 }
                 if self.song.isEnabled {
-                    self.updateActiveSongBlock(forBar: newBar)
+                    self.updateActiveSongBlock(forBeat: snap.loopBeat)
                 } else if self.activeSongBlockIndex != nil {
                     self.activeSongBlockIndex = nil
                 }
@@ -847,18 +885,19 @@ public final class DrumXYViewModel: ObservableObject {
         }
     }
 
-    private func updateActiveSongBlock(forBar bar: Int) {
+    private func updateActiveSongBlock(forBeat beat: Double) {
         guard song.isEnabled, !song.blocks.isEmpty else {
             if activeSongBlockIndex != nil { activeSongBlockIndex = nil }
             return
         }
-        var acc = 0
+        var acc = 0.0
         for (idx, block) in song.blocks.enumerated() {
-            if bar >= acc && bar < acc + block.bars {
+            let dur = block.durationBeats
+            if beat >= acc && beat < acc + dur {
                 if activeSongBlockIndex != idx { activeSongBlockIndex = idx }
                 return
             }
-            acc += block.bars
+            acc += dur
         }
         if activeSongBlockIndex != nil { activeSongBlockIndex = nil }
     }

@@ -227,6 +227,7 @@ public enum PatternGenerator {
     }
 
     /// Compiles a complete Song Mode timeline with smart section-to-section fill, chorus crash,
+    /// per-block Crash overrides, dedicated Suspense Break / Pickup Fill blocks (exact beat lengths),
     /// and dramatic Drop Stop transitions (ONLY active in Song Mode).
     public static func compileSong(slots: [PatternSlotState],
                                    song: SongArrangement,
@@ -239,16 +240,60 @@ public enum PatternGenerator {
                                   tempo: tempo)
         }
 
-        let totalSongBeats = Double(max(1, song.totalBars)) * 4.0
+        let totalSongBeats = max(1.0, song.totalBeats)
         var events: [DrumXYMIDIEvent] = []
-        events.reserveCapacity(song.totalBars * 52)
+        events.reserveCapacity(Int(ceil(totalSongBeats / 4.0)) * 52)
 
         var dummyGrid: [DrumPartGroup: [Int]] = [:]
         var dummyFillSteps = Set<Int>()
+        var currentBeatOrigin = 0.0
         var globalBar = 0
 
         for blockIdx in 0..<song.blocks.count {
             let block = song.blocks[blockIdx]
+
+            let nextBlock: SongBlock? = {
+                if blockIdx + 1 < song.blocks.count {
+                    return song.blocks[blockIdx + 1]
+                } else if song.loopSong && song.blocks.count > 1 {
+                    return song.blocks[0]
+                }
+                return nil
+            }()
+            let prevBlock: SongBlock? = (blockIdx > 0) ? song.blocks[blockIdx - 1] : nil
+
+            // --- v1.8.0 DEDICATED SUSPENSE BREAK / PICKUP FILL BLOCK ---
+            if block.kind == .breakFill {
+                // Borrow drummer/pattern style from incoming section (e.g. Chorus) or previous section
+                let refSlotIdx: Int = {
+                    if let nb = nextBlock, nb.kind == .pattern { return nb.slotIndex }
+                    if let pb = prevBlock, pb.kind == .pattern { return pb.slotIndex }
+                    return block.slotIndex
+                }()
+                let safeIdx = max(0, min(slots.count - 1, refSlotIdx))
+                let refSlot = slots[safeIdx]
+                let refPattern = PatternLibrary.shared.pattern(id: refSlot.patternId)
+                let refDrummer = DrummerCatalog.drummer(id: refSlot.drummerId)
+                let kitTable = IndexedKitTable(kitMap: kitMap, mutedGroups: refSlot.mutedGroups)
+
+                let breakEvents = generateBreakFillBlock(
+                    block: block,
+                    blockIndex: blockIdx,
+                    originBeat: currentBeatOrigin,
+                    maxTimelineBeat: totalSongBeats,
+                    refSlot: refSlot,
+                    refPattern: refPattern,
+                    refDrummer: refDrummer,
+                    kitTable: kitTable,
+                    tempo: tempo
+                )
+                events.append(contentsOf: breakEvents)
+                currentBeatOrigin += block.durationBeats
+                globalBar += max(1, Int(ceil(block.durationBeats / 4.0)))
+                continue
+            }
+
+            // --- NORMAL PATTERN SECTION BLOCK ---
             let safeSlotIdx = max(0, min(slots.count - 1, block.slotIndex))
             let slot = slots[safeSlotIdx]
             let pattern = PatternLibrary.shared.pattern(id: slot.patternId)
@@ -259,16 +304,6 @@ public enum PatternGenerator {
                 seed: slot.variantSeed ^ UInt64(blockIdx &* 7919) ^ UInt64(drummer.indexInGenre &* 31337) ^ 0x50116F10
             )
 
-            let nextBlock: SongBlock? = {
-                if blockIdx + 1 < song.blocks.count {
-                    return song.blocks[blockIdx + 1]
-                } else if song.loopSong && song.blocks.count > 1 {
-                    return song.blocks[0]
-                }
-                return nil
-            }()
-
-            let prevBlock: SongBlock? = (blockIdx > 0) ? song.blocks[blockIdx - 1] : nil
             let currentEnergy = block.sectionRole.energyTier
             let nextEnergy = nextBlock?.sectionRole.energyTier ?? max(1, currentEnergy - 1)
             let prevEnergy = prevBlock?.sectionRole.energyTier ?? currentEnergy
@@ -276,26 +311,28 @@ public enum PatternGenerator {
 
             let prevWasDropStop = (prevBlock?.transitionStyle == .dropStop1Beat || prevBlock?.transitionStyle == .dropStop2Beats)
             let prevWasBigFill = (prevBlock?.transitionStyle == .bigFill)
+            let prevWasBreakFill = (prevBlock?.kind == .breakFill)
+            let nextIsBreakFill = (nextBlock?.kind == .breakFill)
 
-            let leadingIntoChorus = song.smartTransitions && (
+            let leadingIntoChorus = song.smartTransitions && !nextIsBreakFill && (
                 nextBlock?.sectionRole == .chorus ||
                 nextBlock?.sectionRole == .solo ||
                 energyDelta >= 1
             )
-            let droppingEnergy = song.smartTransitions && (energyDelta <= -1)
+            let droppingEnergy = song.smartTransitions && !nextIsBreakFill && (energyDelta <= -1)
             let enteringBigSection = (song.smartTransitions && (
                 block.sectionRole == .chorus ||
                 block.sectionRole == .solo ||
                 (currentEnergy > prevEnergy)
-            )) || prevWasDropStop || prevWasBigFill
+            )) || prevWasDropStop || prevWasBigFill || prevWasBreakFill
 
-            let enteringQuietSection = song.smartTransitions && !prevWasDropStop && (
+            let enteringQuietSection = song.smartTransitions && !prevWasDropStop && !prevWasBreakFill && (
                 block.sectionRole == .breakdown ||
                 (block.sectionRole == .verse && prevBlock?.sectionRole == .chorus)
             )
 
             for localBar in 0..<block.bars {
-                let barOriginBeat = Double(globalBar) * 4.0
+                let barOriginBeat = currentBeatOrigin + Double(localBar) * 4.0
                 let isLastBarOfBlock = (localBar == block.bars - 1)
                 let isFirstBarOfBlock = (localBar == 0)
                 let isMidPhraseTurn = (!isLastBarOfBlock && (localBar + 1) % 4 == 0)
@@ -325,33 +362,34 @@ public enum PatternGenerator {
                 if isLastBarOfBlock {
                     switch block.transitionStyle {
                     case .dropStop1Beat:
-                        // Dramatic 1-beat dead silence on Beat 4 right before incoming Chorus/Drop!
                         fillBeats = 1.0
                         fillTypeOverride = .silentStop
                     case .dropStop2Beats:
-                        // Dramatic 2-beat silence drop on Beats 3–4 right before incoming Chorus/Drop!
                         fillBeats = 2.0
                         fillTypeOverride = .silentStop
                     case .bigFill:
                         fillBeats = (energyDelta >= 2 || nextBlock?.sectionRole == .chorus) ? 4.0 : 2.0
                         fillComplexityOverride = min(1.0, max(0.62, slot.macros.fillComplexity + 0.28))
-                        intensityBoost = 0.14
+                        intensityBoost += 0.14
                     case .turnaround:
                         fillBeats = 1.0
                         fillComplexityOverride = max(0.32, slot.macros.fillComplexity)
                     case .direct:
                         fillBeats = 0.0
                     case .auto:
-                        if song.smartTransitions {
+                        if nextIsBreakFill {
+                            // Clean cutoff right into the dedicated Break / Fill block!
+                            fillBeats = 0.0
+                        } else if song.smartTransitions {
                             if leadingIntoChorus {
                                 let bigJump = (energyDelta >= 2) || (block.sectionRole == .preChorus && nextBlock?.sectionRole == .chorus)
                                 fillBeats = bigJump ? 4.0 : 2.0
                                 fillComplexityOverride = min(1.0, max(0.58, slot.macros.fillComplexity + (bigJump ? 0.30 : 0.20)))
-                                intensityBoost = bigJump ? 0.16 : 0.10
+                                intensityBoost += bigJump ? 0.16 : 0.10
                             } else if droppingEnergy {
                                 fillBeats = (slot.macros.fillAmount > 0.25) ? 1.5 : 1.0
                                 fillComplexityOverride = max(0.25, slot.macros.fillComplexity * 0.78)
-                                intensityBoost = -0.05
+                                intensityBoost -= 0.05
                             } else if block.sectionRole == .outro && nextBlock == nil {
                                 fillBeats = 2.0
                                 fillComplexityOverride = min(0.85, slot.macros.fillComplexity + 0.1)
@@ -364,11 +402,34 @@ public enum PatternGenerator {
                     fillBeats = (slot.macros.fillAmount > 0.80) ? 2.0 : 1.0
                 }
 
-                let forceCrash = isFirstBarOfBlock && (
-                    enteringBigSection ||
-                    (globalBar == 0 && slot.macros.xyIntensity > 0.5 && slot.crashPlacement != .off)
-                )
-                let suppressCrash = isFirstBarOfBlock && enteringQuietSection
+                // v1.8.0 Full Per-Block Crash Control
+                var slotForBar = slot
+                var forceCrash = false
+                var suppressCrash = false
+                switch block.crashMode {
+                case .off:
+                    slotForBar.crashPlacement = .off
+                    forceCrash = false
+                    suppressCrash = true
+                case .beat1:
+                    slotForBar.crashPlacement = .bar1
+                    forceCrash = isFirstBarOfBlock
+                    suppressCrash = false
+                case .every4Bars:
+                    slotForBar.crashPlacement = .every4
+                    forceCrash = (localBar % 4 == 0)
+                    suppressCrash = false
+                case .every2Bars:
+                    slotForBar.crashPlacement = .every2
+                    forceCrash = (localBar % 2 == 0)
+                    suppressCrash = false
+                case .auto:
+                    forceCrash = isFirstBarOfBlock && (
+                        enteringBigSection ||
+                        (globalBar == 0 && slot.macros.xyIntensity > 0.5 && slot.crashPlacement != .off)
+                    )
+                    suppressCrash = isFirstBarOfBlock && enteringQuietSection
+                }
 
                 let barEvents = generateBar(
                     barIndex: localBar,
@@ -378,7 +439,7 @@ public enum PatternGenerator {
                     mutated: mutated,
                     pattern: pattern,
                     drummer: drummer,
-                    slot: slot,
+                    slot: slotForBar,
                     kitTable: kitTable,
                     grooveFlow: grooveFlow,
                     tempo: tempo,
@@ -398,6 +459,8 @@ public enum PatternGenerator {
                 events.append(contentsOf: barEvents)
                 globalBar += 1
             }
+
+            currentBeatOrigin += block.durationBeats
         }
 
         events.sort { $0.beatPosition < $1.beatPosition }
@@ -409,6 +472,130 @@ public enum PatternGenerator {
             loopEnabled: song.loopSong,
             previewGrid: .empty
         )
+    }
+
+    // MARK: - v1.8.0 Suspense Break / Pickup Fill Block Synthesizer (exact beat length)
+    private static func generateBreakFillBlock(block: SongBlock,
+                                               blockIndex: Int,
+                                               originBeat: Double,
+                                               maxTimelineBeat: Double,
+                                               refSlot: PatternSlotState,
+                                               refPattern: DrumPatternDefinition,
+                                               refDrummer: DrummerProfile,
+                                               kitTable: IndexedKitTable,
+                                               tempo: Double) -> [DrumXYMIDIEvent] {
+        var out: [DrumXYMIDIEvent] = []
+        let durBeats = block.durationBeats
+        let requestedFillBeats = Double(block.breakPickupFill.rawValue)
+        let effectiveFillBeats = min(durBeats, requestedFillBeats)
+        let fillStartBeatOffset = durBeats - effectiveFillBeats
+        let channel = kitTable.channel
+        let upperBeat = max(0.0, maxTimelineBeat - 0.002)
+        let beatsPerMs = (tempo / 60.0) / 1000.0
+        let tempoScale = max(0.70, min(1.30, sqrt(120.0 / max(40.0, tempo))))
+        let isElectronic = refPattern.genre.isElectronicLeaning
+        let swingAmt = refSlot.macros.swing
+        let humanizeAmt = refSlot.macros.humanize
+
+        var fillRng = SeededRNG(seed: UInt64(blockIndex &* 2654435761) ^ refSlot.variantSeed ^ 0xB4EA4F11)
+        var humanizeRng = SeededRNG(seed: UInt64(blockIndex &* 97531) ^ 0x517CC1B727220A95)
+
+        // 1. Optional Beat-1 Stop Hit (Kick + choked Crash) when silence precedes the pickup fill
+        if block.breakEntry == .stopHit && fillStartBeatOffset >= 0.5 {
+            if kitTable.isAudible(.kick) {
+                let kCfg = kitTable.config(.kick)
+                out.append(DrumXYMIDIEvent(
+                    beatPosition: min(upperBeat, originBeat),
+                    durationBeats: 0.16,
+                    note: UInt8(kCfg.midiNote & 0x7F),
+                    velocity: kCfg.mappedVelocity(from: 114),
+                    channel: channel,
+                    partIndex: DrumPartID.kick.partIndex
+                ))
+            }
+            if kitTable.isAudible(.crash) {
+                let cCfg = kitTable.config(.crash)
+                out.append(DrumXYMIDIEvent(
+                    beatPosition: min(upperBeat, originBeat),
+                    durationBeats: 0.32, // Choked stop crash before dead air
+                    note: UInt8(cCfg.midiNote & 0x7F),
+                    velocity: cCfg.mappedVelocity(from: 112),
+                    channel: channel,
+                    partIndex: DrumPartID.crash.partIndex
+                ))
+            }
+        }
+
+        // 2. Pickup Fill ONLY in the final `effectiveFillBeats` leading straight into the next section!
+        guard effectiveFillBeats > 0.05 else { return out }
+
+        let fillSteps = max(1, min(16, Int((effectiveFillBeats * 4.0).rounded())))
+        let startStep = 16 - fillSteps
+        let fillOriginBeat = originBeat + fillStartBeatOffset
+        let fillComp = max(0.45, refSlot.macros.fillComplexity)
+        let velScale = 0.86 + refSlot.macros.xyIntensity * 0.24
+        let effectiveStyle: FillCharacterOverride = (block.breakFillStyle == .silentStop) ? .auto : block.breakFillStyle
+
+        generateFill(
+            startStep: startStep,
+            fillStyle: refPattern.fillStyle,
+            fillOverride: effectiveStyle,
+            complexity: fillComp,
+            velScale: velScale,
+            isElectronic: isElectronic,
+            drummer: refDrummer,
+            rng: &fillRng,
+            emit: { part, stepPos, rawVel, addFlam in
+                guard kitTable.isAudible(part) else { return }
+                let cfg = kitTable.config(part)
+
+                let relativeSteps = stepPos - Double(startStep)
+                var beatOffset = relativeSteps * 0.25
+
+                if swingAmt > 0.001 {
+                    let stepInt = Int(stepPos.rounded())
+                    if abs(stepPos - Double(stepInt)) < 0.02 && stepInt % 2 == 1 {
+                        beatOffset += swingAmt * (1.0 / 12.0) * 0.85
+                    }
+                }
+
+                var vel = Double(rawVel)
+                if humanizeAmt > 0.001 {
+                    let eScale = isElectronic ? 0.30 : 1.0
+                    let msShift = humanizeRng.nextGaussian() * 3.8 * humanizeAmt * eScale * tempoScale
+                    beatOffset += msShift * beatsPerMs
+                    vel += humanizeRng.nextGaussian() * 5.0 * humanizeAmt * eScale
+                }
+
+                let finalBeat = min(upperBeat, max(originBeat, fillOriginBeat + beatOffset))
+                let clampedVel = max(1, min(127, Int(vel.rounded())))
+                let mappedVel = cfg.mappedVelocity(from: clampedVel)
+
+                if addFlam && refSlot.flamsEnabled && part == .snare && finalBeat > originBeat + 0.03 {
+                    let flamOffset = (23.0 + humanizeRng.nextDouble() * 5.0) * tempoScale * beatsPerMs
+                    let graceBeat = max(originBeat, finalBeat - flamOffset)
+                    out.append(DrumXYMIDIEvent(
+                        beatPosition: graceBeat,
+                        durationBeats: min(0.06, flamOffset),
+                        note: UInt8(cfg.midiNote & 0x7F),
+                        velocity: cfg.mappedVelocity(from: max(18, Int(Double(clampedVel) * 0.42))),
+                        channel: channel,
+                        partIndex: part.partIndex
+                    ))
+                }
+
+                out.append(DrumXYMIDIEvent(
+                    beatPosition: finalBeat,
+                    durationBeats: 0.12,
+                    note: UInt8(cfg.midiNote & 0x7F),
+                    velocity: mappedVel,
+                    channel: channel,
+                    partIndex: part.partIndex
+                ))
+            }
+        )
+
+        return out
     }
 
     // MARK: - v1.5.0 Smarter 4/8-Bar Musical Phrasing Contour

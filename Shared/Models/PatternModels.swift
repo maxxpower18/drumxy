@@ -299,37 +299,130 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
     }
 }
 
-/// A single arranged block in Song Mode (Requirement 13).
+/// Whether a Song Mode block plays a pattern slot or acts as a dedicated Suspense Break / Pickup Fill.
+public enum SongBlockKind: String, Codable, Equatable {
+    case pattern = "pattern"
+    case breakFill = "breakFill"
+}
+
+/// Exact beat length for a Song Mode Break / Fill block (1 beat, 2 beats, 1 bar, or 2 bars).
+public enum BreakDuration: Int, CaseIterable, Codable, Identifiable {
+    case oneBeat = 1
+    case twoBeats = 2
+    case oneBar = 4
+    case twoBars = 8
+
+    public var id: Int { rawValue }
+
+    public var label: String {
+        switch self {
+        case .oneBeat: return "1 Beat"
+        case .twoBeats: return "2 Beats"
+        case .oneBar: return "1 Bar"
+        case .twoBars: return "2 Bars"
+        }
+    }
+}
+
+/// How a Song Mode Break / Fill block begins on Beat 1.
+public enum BreakEntryHit: String, CaseIterable, Codable, Identifiable {
+    case silence = "Silence"
+    case stopHit = "Stop Hit"
+
+    public var id: String { rawValue }
+}
+
+/// How many beats of pickup fill play at the end of a Song Mode Break / Fill block before the next section.
+public enum BreakPickupFill: Int, CaseIterable, Codable, Identifiable {
+    case none = 0
+    case last1Beat = 1
+    case last2Beats = 2
+    case last3Beats = 3
+    case fullFill = 4
+
+    public var id: Int { rawValue }
+
+    public var label: String {
+        switch self {
+        case .none: return "No Fill (Rest)"
+        case .last1Beat: return "Last 1 Beat"
+        case .last2Beats: return "Last 2 Beats"
+        case .last3Beats: return "Last 3 Beats"
+        case .fullFill: return "Full Bar Fill"
+        }
+    }
+}
+
+/// Full per-block Crash override inside Song Mode.
+public enum SongBlockCrashMode: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto"
+    case beat1 = "Beat 1"
+    case every4Bars = "4 Bars"
+    case every2Bars = "2 Bars"
+    case off = "Off"
+
+    public var id: String { rawValue }
+}
+
+/// A single arranged block in Song Mode (Requirement 13 + v1.8.0 Break/Fill & per-block Crash).
 public struct SongBlock: Codable, Equatable, Identifiable {
     public var id: UUID
-    public var slotIndex: Int       // 0...19 referencing PatternSlotState
-    public var bars: Int            // 1, 2, 4, 8, 12, 16
+    public var kind: SongBlockKind
+    public var slotIndex: Int       // 0...19 referencing PatternSlotState (used for pattern blocks)
+    public var bars: Int            // 1, 2, 4, 8, 12, 16 (used for pattern blocks)
     public var sectionRole: SongSectionRole
     public var transitionStyle: SongTransitionStyle
     public var crescendo: Bool      // Progressive bar-by-bar Build / Crescendo swell across this block
+    public var crashMode: SongBlockCrashMode
+    public var breakDuration: BreakDuration
+    public var breakEntry: BreakEntryHit
+    public var breakPickupFill: BreakPickupFill
+    public var breakFillStyle: FillCharacterOverride
+
+    public var durationBeats: Double {
+        kind == .breakFill ? Double(breakDuration.rawValue) : Double(bars) * 4.0
+    }
 
     public init(id: UUID = UUID(),
-                slotIndex: Int,
+                kind: SongBlockKind = .pattern,
+                slotIndex: Int = 0,
                 bars: Int = 4,
-                sectionRole: SongSectionRole,
+                sectionRole: SongSectionRole = .verse,
                 transitionStyle: SongTransitionStyle = .auto,
-                crescendo: Bool = false) {
+                crescendo: Bool = false,
+                crashMode: SongBlockCrashMode = .auto,
+                breakDuration: BreakDuration = .oneBar,
+                breakEntry: BreakEntryHit = .silence,
+                breakPickupFill: BreakPickupFill = .last2Beats,
+                breakFillStyle: FillCharacterOverride = .auto) {
         self.id = id
+        self.kind = kind
         self.slotIndex = max(0, min(19, slotIndex))
         self.bars = max(1, min(32, bars))
         self.sectionRole = sectionRole
         self.transitionStyle = transitionStyle
         self.crescendo = crescendo
+        self.crashMode = crashMode
+        self.breakDuration = breakDuration
+        self.breakEntry = breakEntry
+        self.breakPickupFill = breakPickupFill
+        self.breakFillStyle = breakFillStyle
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        self.slotIndex = try c.decode(Int.self, forKey: .slotIndex)
-        self.bars = try c.decode(Int.self, forKey: .bars)
-        self.sectionRole = try c.decode(SongSectionRole.self, forKey: .sectionRole)
+        self.kind = try c.decodeIfPresent(SongBlockKind.self, forKey: .kind) ?? .pattern
+        self.slotIndex = try c.decodeIfPresent(Int.self, forKey: .slotIndex) ?? 0
+        self.bars = try c.decodeIfPresent(Int.self, forKey: .bars) ?? 4
+        self.sectionRole = try c.decodeIfPresent(SongSectionRole.self, forKey: .sectionRole) ?? .verse
         self.transitionStyle = try c.decodeIfPresent(SongTransitionStyle.self, forKey: .transitionStyle) ?? .auto
         self.crescendo = try c.decodeIfPresent(Bool.self, forKey: .crescendo) ?? false
+        self.crashMode = try c.decodeIfPresent(SongBlockCrashMode.self, forKey: .crashMode) ?? .auto
+        self.breakDuration = try c.decodeIfPresent(BreakDuration.self, forKey: .breakDuration) ?? .oneBar
+        self.breakEntry = try c.decodeIfPresent(BreakEntryHit.self, forKey: .breakEntry) ?? .silence
+        self.breakPickupFill = try c.decodeIfPresent(BreakPickupFill.self, forKey: .breakPickupFill) ?? .last2Beats
+        self.breakFillStyle = try c.decodeIfPresent(FillCharacterOverride.self, forKey: .breakFillStyle) ?? .auto
     }
 }
 
@@ -357,8 +450,22 @@ public struct SongArrangement: Codable, Equatable {
         ]
     }
 
+    public var totalBeats: Double {
+        blocks.reduce(0.0) { $0 + $1.durationBeats }
+    }
+
     public var totalBars: Int {
-        blocks.reduce(0) { $0 + $1.bars }
+        Int(ceil(totalBeats / 4.0))
+    }
+
+    public var formattedDurationLabel: String {
+        let total = Int(totalBeats.rounded())
+        let wholeBars = total / 4
+        let remBeats = total % 4
+        if remBeats == 0 {
+            return "\(wholeBars) bars"
+        }
+        return "\(wholeBars) bars · \(remBeats)b"
     }
 }
 
