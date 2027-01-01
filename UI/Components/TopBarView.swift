@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Always-pinned Top Bar (Requirement 9 & 10):
-/// Stays accessible even if REM DAW resizes the plugin window.
+/// Material 3 Dark Top App Bar (Requirements 9 & 10):
+/// Stays pinned and uncluttered even when REM DAW resizes the AUv3 window.
 public struct TopBarView: View {
     @ObservedObject public var vm: DrumXYViewModel
     public var isCompactWidth: Bool
@@ -13,76 +13,63 @@ public struct TopBarView: View {
 
     public var body: some View {
         HStack(spacing: isCompactWidth ? 6 : 10) {
-            // Brand logo + Preset trigger
+            // Brand mark + Preset Library button
             Button {
                 vm.showPresetSheet = true
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     DrumXYLogoMark(compact: isCompactWidth)
                     if !isCompactWidth {
                         Rectangle()
-                            .fill(DrumXYTheme.hairline)
+                            .fill(DrumXYTheme.outlineVariant)
                             .frame(width: 1, height: 14)
                         Text(vm.currentPresetName)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(DrumXYTheme.textSecondary)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(DrumXYTheme.onSurfaceVariant)
                             .lineLimit(1)
-                            .frame(maxWidth: 120, alignment: .leading)
+                            .frame(maxWidth: 136, alignment: .leading)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(DrumXYTheme.textMuted)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(DrumXYTheme.onSurfaceMuted)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(DrumXYTheme.surfaceElevated)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
-            // Requirement 10: Drummer On/Off toggle (passes timeline MIDI through when OFF)
+            // Requirement 10: Drummer On/Off pill (passes timeline MIDI through when bypassed)
             Button {
                 vm.setDrummerEnabled(!vm.drummerEnabled)
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Circle()
-                        .fill(vm.drummerEnabled ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
-                        .frame(width: 6, height: 6)
-                    Text(vm.drummerEnabled ? (isCompactWidth ? "ON" : "DRUMMER ON") : (isCompactWidth ? "OFF" : "DRUMMER OFF"))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .tracking(0.6)
-                        .foregroundColor(vm.drummerEnabled ? DrumXYTheme.textPrimary : DrumXYTheme.textMuted)
+                        .fill(vm.drummerEnabled ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
+                        .frame(width: 7, height: 7)
+                    Text(vm.drummerEnabled ? (isCompactWidth ? "On" : "Drummer On") : (isCompactWidth ? "Off" : "Bypassed"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(vm.drummerEnabled ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurfaceMuted)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(vm.drummerEnabled ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.drummerEnabled ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(vm.drummerEnabled ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
-            // Requirement 9: 4-bar / 8-bar MIDI Drag-to-DAW directly at top of app
-            HStack(spacing: 3) {
-                HStack(spacing: 1) {
+            // Requirement 9: 4B / 8B selector + Material 3 Filled Primary Drag MIDI pill
+            HStack(spacing: 6) {
+                HStack(spacing: 2) {
                     barToggleButton(4)
                     barToggleButton(8)
                 }
-                .padding(2)
-                .background(DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .padding(3)
+                .background(DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
 
-                MIDIDragHandle(label: isCompactWidth ? "MIDI" : "DRAG MIDI", accent: true) {
+                MIDIDragHandle(label: isCompactWidth ? "MIDI" : "Drag MIDI", accent: true) {
                     vm.currentExportMIDIData()
                 }
                 .fixedSize()
@@ -90,43 +77,34 @@ public struct TopBarView: View {
 
             Spacer(minLength: 4)
 
-            // Page navigation tabs
+            // Material 3 Pill Segmented Page Navigation
             HStack(spacing: 2) {
                 ForEach(DrumXYPage.allCases) { page in
                     let selected = (vm.activePage == page)
                     Button {
                         vm.activePage = page
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Text(tabTitle(page))
-                                .font(.system(size: 10, weight: selected ? .bold : .medium, design: .monospaced))
-                                .tracking(0.5)
-                                .foregroundColor(selected ? DrumXYTheme.textPrimary : DrumXYTheme.textSecondary)
+                                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                .foregroundColor(selected ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
                             if page == .song && vm.song.isEnabled {
                                 Circle()
-                                    .fill(DrumXYTheme.purpleBright)
+                                    .fill(DrumXYTheme.primary)
                                     .frame(width: 5, height: 5)
                             }
                         }
-                        .padding(.horizontal, isCompactWidth ? 6 : 9)
-                        .padding(.vertical, 6)
-                        .background(selected ? DrumXYTheme.purpleTint : Color.clear)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                                .stroke(selected ? DrumXYTheme.purple : Color.clear, lineWidth: 1)
-                        )
-                        .cornerRadius(DrumXYTheme.cornerSmall)
+                        .padding(.horizontal, isCompactWidth ? 9 : 13)
+                        .frame(height: 28)
+                        .background(selected ? DrumXYTheme.primaryContainer : Color.clear)
+                        .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(2)
-            .background(DrumXYTheme.surface)
-            .overlay(
-                RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                    .stroke(DrumXYTheme.hairline, lineWidth: 1)
-            )
-            .cornerRadius(DrumXYTheme.cornerSmall)
+            .padding(3)
+            .background(DrumXYTheme.surfaceContainer)
+            .clipShape(Capsule())
 
             // Presets shortcut in compact mode
             if isCompactWidth {
@@ -134,25 +112,21 @@ public struct TopBarView: View {
                     vm.showPresetSheet = true
                 } label: {
                     Image(systemName: "folder")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(DrumXYTheme.textSecondary)
-                        .padding(6)
-                        .background(DrumXYTheme.surface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                                .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                        )
-                        .cornerRadius(DrumXYTheme.cornerSmall)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                        .frame(width: 32, height: 32)
+                        .background(DrumXYTheme.surfaceContainer)
+                        .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(DrumXYTheme.background)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(DrumXYTheme.surfaceBar)
         .overlay(
             Rectangle()
-                .fill(DrumXYTheme.hairline)
+                .fill(DrumXYTheme.outlineVariant)
                 .frame(height: 1),
             alignment: .bottom
         )
@@ -164,12 +138,12 @@ public struct TopBarView: View {
             vm.setExportBarCount(bars)
         } label: {
             Text("\(bars)B")
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                .foregroundColor(active ? DrumXYTheme.textPrimary : DrumXYTheme.textMuted)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 4)
-                .background(active ? DrumXYTheme.purple : Color.clear)
-                .cornerRadius(3)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium).monospacedDigit())
+                .foregroundColor(active ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceMuted)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(active ? DrumXYTheme.primaryContainer : Color.clear)
+                .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -177,17 +151,12 @@ public struct TopBarView: View {
     private func tabTitle(_ page: DrumXYPage) -> String {
         if isCompactWidth {
             switch page {
-            case .drummer: return "DRM"
-            case .sequencer: return "SEQ"
-            case .kitMap: return "KIT"
-            case .song: return "SONG"
+            case .drummer: return "Drums"
+            case .sequencer: return "Seq"
+            case .kitMap: return "Kit"
+            case .song: return "Song"
             }
         }
-        switch page {
-        case .drummer: return "DRUMMER"
-        case .sequencer: return "SEQUENCER"
-        case .kitMap: return "KIT MAP"
-        case .song: return "SONG"
-        }
+        return page.rawValue
     }
 }

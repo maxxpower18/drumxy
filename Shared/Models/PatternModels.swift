@@ -192,6 +192,8 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
     public var fillType: FillCharacterOverride
     public var crashPlacement: CrashPlacementMode
     public var flamsEnabled: Bool
+    public var kickSnareLocked: Bool               // v1.5.0: Lock K/S Groove Hybridizer
+    public var lockedKickSnareSourceName: String?  // Source label of locked Kick & Snare
 
     public init(index: Int,
                 name: String,
@@ -208,7 +210,9 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
                 timeFeel: TimeFeelMode = .normal,
                 fillType: FillCharacterOverride = .auto,
                 crashPlacement: CrashPlacementMode = .auto,
-                flamsEnabled: Bool = true) {
+                flamsEnabled: Bool = true,
+                kickSnareLocked: Bool = false,
+                lockedKickSnareSourceName: String? = nil) {
         self.index = index
         self.name = name
         self.genre = genre
@@ -226,6 +230,8 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
         self.fillType = fillType
         self.crashPlacement = crashPlacement
         self.flamsEnabled = flamsEnabled
+        self.kickSnareLocked = kickSnareLocked
+        self.lockedKickSnareSourceName = lockedKickSnareSourceName
     }
 
     public init(from decoder: Decoder) throws {
@@ -246,6 +252,8 @@ public struct PatternSlotState: Codable, Equatable, Identifiable {
         self.fillType = try c.decodeIfPresent(FillCharacterOverride.self, forKey: .fillType) ?? .auto
         self.crashPlacement = try c.decodeIfPresent(CrashPlacementMode.self, forKey: .crashPlacement) ?? .auto
         self.flamsEnabled = try c.decodeIfPresent(Bool.self, forKey: .flamsEnabled) ?? true
+        self.kickSnareLocked = try c.decodeIfPresent(Bool.self, forKey: .kickSnareLocked) ?? false
+        self.lockedKickSnareSourceName = try c.decodeIfPresent(String.self, forKey: .lockedKickSnareSourceName)
     }
 
     public static func defaultTwentySlots() -> [PatternSlotState] {

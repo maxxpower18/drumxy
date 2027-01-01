@@ -187,7 +187,9 @@ public final class DrumXYViewModel: ObservableObject {
             timeFeel: copy.timeFeel,
             fillType: copy.fillType,
             crashPlacement: copy.crashPlacement,
-            flamsEnabled: copy.flamsEnabled
+            flamsEnabled: copy.flamsEnabled,
+            kickSnareLocked: copy.kickSnareLocked,
+            lockedKickSnareSourceName: copy.lockedKickSnareSourceName
         )
         slots[destIndex] = copy
         if destIndex == activeSlotIndex {
@@ -428,6 +430,33 @@ public final class DrumXYViewModel: ObservableObject {
     public func clearCustomKickSnare() {
         var s = activeSlot
         s.customKS.clearAll()
+        s.kickSnareLocked = false
+        s.lockedKickSnareSourceName = nil
+        activeSlot = s
+    }
+
+    /// v1.5.0 One-Tap Lock K/S Groove Hybridizer:
+    /// Freezes the current pattern's Kick & Snare so browsing any of the 39 drummers & 780 patterns
+    /// layers their hats, ride, toms, crashes, swing, humanize, and fills right on top.
+    public func toggleKickSnareHybridLock() {
+        var s = activeSlot
+        if s.kickSnareLocked {
+            s.kickSnareLocked = false
+            s.lockedKickSnareSourceName = nil
+            s.customKS.clearAll()
+        } else {
+            let hadCustom = s.customKS.kickEnabled || s.customKS.snareEnabled
+            if !s.customKS.kickEnabled {
+                s.customKS.kickSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.kickSteps)
+                s.customKS.kickEnabled = true
+            }
+            if !s.customKS.snareEnabled {
+                s.customKS.snareSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.snareSteps)
+                s.customKS.snareEnabled = true
+            }
+            s.kickSnareLocked = true
+            s.lockedKickSnareSourceName = hadCustom ? "Custom K/S" : "\(s.genre.rawValue) · \(currentPattern.name)"
+        }
         activeSlot = s
     }
 
@@ -435,6 +464,10 @@ public final class DrumXYViewModel: ObservableObject {
         var s = activeSlot
         if s.customKS.kickEnabled {
             s.customKS.kickEnabled = false
+            if !s.customKS.snareEnabled {
+                s.kickSnareLocked = false
+                s.lockedKickSnareSourceName = nil
+            }
         } else {
             s.customKS.kickSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.kickSteps)
             s.customKS.kickEnabled = true
@@ -446,6 +479,10 @@ public final class DrumXYViewModel: ObservableObject {
         var s = activeSlot
         if s.customKS.snareEnabled {
             s.customKS.snareEnabled = false
+            if !s.customKS.kickEnabled {
+                s.kickSnareLocked = false
+                s.lockedKickSnareSourceName = nil
+            }
         } else {
             s.customKS.snareSteps = CustomKickSnareOverride.normalizedSteps(currentPattern.snareSteps)
             s.customKS.snareEnabled = true

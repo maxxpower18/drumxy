@@ -124,7 +124,49 @@ final class DrumXYSmokeTests: XCTestCase {
             let pRes = PatternGenerator.compilePattern(slot: pSlot, kitMap: kit, bars: 4, tempo: 114.0)
             XCTAssertGreaterThan(pRes.events.count, 20)
         }
+
+        // 7. v1.5.0 Smarter 4/8-Bar Musical Phrasing: 8-bar loop builds subtly from Bars 1-2 into Bars 5-8
+        var phraseSlot = PatternSlotState.defaultTwentySlots()[1]
+        phraseSlot.macros.humanize = 0.0
+        phraseSlot.macros.fillAmount = 0.0
+        phraseSlot.macros.xyIntensity = 0.55
+        let phrase8 = PatternGenerator.compilePattern(slot: phraseSlot, kitMap: kit, bars: 8, tempo: 120.0)
+        let firstHalfVels = phrase8.events.filter { $0.beatPosition < 8.0 }.map { Double($0.velocity) }
+        let secondHalfVels = phrase8.events.filter { $0.beatPosition >= 16.0 && $0.beatPosition < 32.0 }.map { Double($0.velocity) }
+        let avgFirst = firstHalfVels.reduce(0, +) / Double(max(1, firstHalfVels.count))
+        let avgSecond = secondHalfVels.reduce(0, +) / Double(max(1, secondHalfVels.count))
+        XCTAssertGreaterThan(avgSecond, avgFirst + 1.5, "8-bar phrasing should open up dynamically in Bars 5-8")
+
         song.isEnabled = false
+    }
+
+    @MainActor
+    func testLockKickSnareHybridizerPreservesKSAcrossDrummers() {
+        let vm = DrumXYViewModel(audioUnit: nil)
+        vm.selectGenre(.grunge)
+        let grungePattern = vm.currentPattern
+        let expectedKick = CustomKickSnareOverride.normalizedSteps(grungePattern.kickSteps)
+        let expectedSnare = CustomKickSnareOverride.normalizedSteps(grungePattern.snareSteps)
+
+        vm.toggleKickSnareHybridLock()
+        XCTAssertTrue(vm.activeSlot.kickSnareLocked)
+        XCTAssertTrue(vm.activeSlot.customKS.kickEnabled)
+        XCTAssertTrue(vm.activeSlot.customKS.snareEnabled)
+        XCTAssertNotNil(vm.activeSlot.lockedKickSnareSourceName)
+
+        // Switch genre/drummer/pattern while locked -> Kick & Snare stay frozen from Grunge!
+        vm.selectGenre(.percussion)
+        XCTAssertEqual(vm.activeSlot.genre, .percussion)
+        XCTAssertTrue(vm.activeSlot.kickSnareLocked)
+        XCTAssertEqual(vm.activeSlot.customKS.kickSteps, expectedKick)
+        XCTAssertEqual(vm.activeSlot.customKS.snareSteps, expectedSnare)
+
+        // Unlock -> returns cleanly to drummer-driven Kick & Snare
+        vm.toggleKickSnareHybridLock()
+        XCTAssertFalse(vm.activeSlot.kickSnareLocked)
+        XCTAssertFalse(vm.activeSlot.customKS.kickEnabled)
+        XCTAssertFalse(vm.activeSlot.customKS.snareEnabled)
+        XCTAssertNil(vm.activeSlot.lockedKickSnareSourceName)
     }
 
     @MainActor
@@ -154,17 +196,19 @@ final class DrumXYSmokeTests: XCTestCase {
         XCTAssertGreaterThan(songExport.data.count, 100)
         vm.setSongModeEnabled(false)
 
-        // Host MainPluginView inside a real UIHostingController and layout all 4 pages
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
-        let host = UIHostingController(rootView: MainPluginView(vm: vm))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
+        // Host MainPluginView inside a real UIHostingController and layout all 4 pages (wide + compact AUv3 sizes)
+        for size in [CGSize(width: 1024, height: 768), CGSize(width: 560, height: 640)] {
+            let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+            let host = UIHostingController(rootView: MainPluginView(vm: vm))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
 
-        for page in DrumXYPage.allCases {
-            vm.activePage = page
-            host.view.setNeedsLayout()
-            host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            for page in DrumXYPage.allCases {
+                vm.activePage = page
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
         }
     }
 

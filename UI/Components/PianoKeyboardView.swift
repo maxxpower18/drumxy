@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// Auditionable interactive studio piano keyboard for the Kit Map page (Requirement 7).
-/// Tapping any key auditions OneShot live through AUv3 MIDI Out, and optionally assigns that key to the selected drum part.
+/// Material 3 Dark auditionable piano keyboard for the Kit Map page (Requirement 7).
+/// Tapping any key auditions OneShot live through AUv3 MIDI Out, and optionally assigns it.
 public struct PianoKeyboardView: View {
     public let assignedNote: Int
     public let middleCIsC3: Bool
     public let noteLabelProvider: (Int) -> String
     public let onKeyTapped: (Int) -> Void
 
-    private let minNote = 24 // C0 (C3=60) / C1 (C4=60)
-    private let maxNote = 84 // C5 (C3=60) / C6 (C4=60)
+    private let minNote = 24
+    private let maxNote = 84
 
     private var whiteNotes: [Int] {
         (minNote...maxNote).filter { !Self.isBlack($0) }
@@ -33,42 +33,38 @@ public struct PianoKeyboardView: View {
     }
 
     public var body: some View {
-        let whiteKeyW: CGFloat = 28
-        let blackKeyW: CGFloat = 18
+        let whiteKeyW: CGFloat = 30
+        let blackKeyW: CGFloat = 19
         let totalW = CGFloat(whiteNotes.count) * whiteKeyW
 
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: true) {
                 ZStack(alignment: .topLeading) {
                     // White keys
-                    HStack(spacing: 0) {
+                    HStack(spacing: 1) {
                         ForEach(whiteNotes, id: \.self) { note in
                             let isAssigned = (note == assignedNote)
                             Button {
                                 onKeyTapped(note)
                             } label: {
                                 ZStack(alignment: .bottom) {
-                                    Rectangle()
-                                        .fill(isAssigned ? DrumXYTheme.purple : Color(red: 0.14, green: 0.14, blue: 0.17))
-                                        .overlay(
-                                            Rectangle()
-                                                .stroke(DrumXYTheme.background, lineWidth: 1)
-                                        )
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(isAssigned ? DrumXYTheme.primary : DrumXYTheme.surfaceContainerHigh)
                                     if note % 12 == 0 || isAssigned {
                                         Text(noteLabelProvider(note))
-                                            .font(.system(size: 8, weight: isAssigned ? .bold : .medium, design: .monospaced))
-                                            .foregroundColor(isAssigned ? .white : DrumXYTheme.textSecondary)
-                                            .padding(.bottom, 4)
+                                            .font(.system(size: 9, weight: isAssigned ? .bold : .medium).monospacedDigit())
+                                            .foregroundColor(isAssigned ? DrumXYTheme.onPrimary : DrumXYTheme.onSurfaceVariant)
+                                            .padding(.bottom, 5)
                                     }
                                 }
-                                .frame(width: whiteKeyW, height: 74)
+                                .frame(width: whiteKeyW - 1, height: 76)
                             }
                             .buttonStyle(.plain)
                             .id(note)
                         }
                     }
 
-                    // Black keys overlaid accurately
+                    // Black keys overlaid cleanly
                     ForEach(Array(whiteNotes.enumerated()), id: \.element) { idx, whiteNote in
                         let sharpNote = whiteNote + 1
                         if sharpNote <= maxNote && Self.isBlack(sharpNote) {
@@ -77,27 +73,23 @@ public struct PianoKeyboardView: View {
                                 onKeyTapped(sharpNote)
                             } label: {
                                 ZStack(alignment: .bottom) {
-                                    RoundedRectangle(cornerRadius: 2)
-                                        .fill(isAssigned ? DrumXYTheme.purpleBright : DrumXYTheme.background)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 2)
-                                                .stroke(isAssigned ? Color.white : DrumXYTheme.hairlineStrong, lineWidth: 1)
-                                        )
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(isAssigned ? DrumXYTheme.primary : DrumXYTheme.background)
                                     if isAssigned {
                                         Circle()
-                                            .fill(Color.white)
-                                            .frame(width: 4, height: 4)
-                                            .padding(.bottom, 4)
+                                            .fill(DrumXYTheme.onPrimary)
+                                            .frame(width: 5, height: 5)
+                                            .padding(.bottom, 6)
                                     }
                                 }
-                                .frame(width: blackKeyW, height: 44)
+                                .frame(width: blackKeyW, height: 46)
                             }
                             .buttonStyle(.plain)
                             .offset(x: CGFloat(idx + 1) * whiteKeyW - blackKeyW / 2, y: 0)
                         }
                     }
                 }
-                .frame(width: totalW, height: 74)
+                .frame(width: totalW, height: 76)
             }
             .onAppear {
                 let target = Self.isBlack(assignedNote) ? max(minNote, assignedNote - 1) : assignedNote
@@ -110,11 +102,8 @@ public struct PianoKeyboardView: View {
                 }
             }
         }
+        .padding(4)
         .background(DrumXYTheme.background)
-        .overlay(
-            RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                .stroke(DrumXYTheme.hairline, lineWidth: 1)
-        )
-        .cornerRadius(DrumXYTheme.cornerSmall)
+        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusMedium))
     }
 }

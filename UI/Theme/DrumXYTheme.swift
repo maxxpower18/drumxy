@@ -1,35 +1,48 @@
 import SwiftUI
 
-/// Pure black (#000000) & precision studio purple design system for DrumXY by maxxpower18.
+/// Material 3 Dark + Purple design system on a pure #000000 OLED canvas for DrumXY by maxxpower18.
+/// Built around tonal surface elevation, restrained purple focal roles, and native SF Pro typography
+/// (no box-in-box border soup, no monospace costume, no neon saturation overload).
 public enum DrumXYTheme {
-    // Pure black canvas & disciplined obsidian surfaces
-    public static let background      = Color(red: 0.0, green: 0.0, blue: 0.0)             // #000000
-    public static let surface         = Color(red: 0.043, green: 0.043, blue: 0.055)     // #0B0B0E
-    public static let surfaceElevated = Color(red: 0.075, green: 0.072, blue: 0.094)     // #131218
-    public static let surfaceSubtle   = Color(red: 0.027, green: 0.027, blue: 0.035)     // #070709
+    // Pure black OLED canvas & Material 3 tonal surface container hierarchy
+    public static let background               = Color(red: 0.000, green: 0.000, blue: 0.000) // #000000
+    public static let surfaceBar               = Color(red: 0.043, green: 0.039, blue: 0.059) // #0B0A0F (App bars / docks)
+    public static let surfaceContainerLow      = Color(red: 0.067, green: 0.063, blue: 0.086) // #111016 (Primary panels)
+    public static let surfaceContainer         = Color(red: 0.094, green: 0.086, blue: 0.118) // #18161E (Cards / list surfaces)
+    public static let surfaceContainerHigh     = Color(red: 0.133, green: 0.122, blue: 0.169) // #221F2B (Chips / segmented tracks)
+    public static let surfaceContainerHighest  = Color(red: 0.180, green: 0.165, blue: 0.227) // #2E2A3A (Slider tracks / dial tracks)
 
-    // Crisp 1px architectural hairlines
-    public static let hairline        = Color(red: 0.145, green: 0.133, blue: 0.188)     // #252230
-    public static let hairlineStrong  = Color(red: 0.240, green: 0.210, blue: 0.320)     // #3D3652
+    // Material 3 Dark Purple semantic role pairs
+    public static let primary                  = Color(red: 0.816, green: 0.737, blue: 1.000) // #D0BCFF (Primary lavender focal accent)
+    public static let onPrimary                = Color(red: 0.133, green: 0.000, blue: 0.365) // #22005D (High-contrast text on primary)
+    public static let primaryContainer         = Color(red: 0.310, green: 0.216, blue: 0.545) // #4F378B (Selected chips / active tabs)
+    public static let onPrimaryContainer       = Color(red: 0.929, green: 0.886, blue: 1.000) // #EDE2FF (Text on primaryContainer)
+    public static let secondaryContainer       = Color(red: 0.200, green: 0.176, blue: 0.255) // #332D41 (Tonal active buttons)
+    public static let onSecondaryContainer     = Color(red: 0.910, green: 0.871, blue: 0.973) // #E8DEF8 (Text on secondaryContainer)
+    public static let accentViolet             = Color(red: 0.620, green: 0.482, blue: 1.000) // #9E7BFF (Sequencer auto-hits & logo sticks)
 
-    // Signature studio purple palette
-    public static let purple          = Color(red: 0.576, green: 0.200, blue: 0.918)     // #9333EA
-    public static let purpleBright    = Color(red: 0.753, green: 0.518, blue: 0.988)     // #C084FC
-    public static let purpleDeep      = Color(red: 0.345, green: 0.110, blue: 0.529)     // #581C87
-    public static let purpleTint      = Color(red: 0.576, green: 0.200, blue: 0.918).opacity(0.15)
+    // Neutral typography & restrained functional outlines
+    public static let onSurface                = Color(red: 0.925, green: 0.906, blue: 0.949) // #ECE7F2
+    public static let onSurfaceVariant         = Color(red: 0.663, green: 0.627, blue: 0.714) // #A9A0B6
+    public static let onSurfaceMuted           = Color(red: 0.451, green: 0.424, blue: 0.494) // #736C7E
+    public static let outline                  = Color(red: 0.302, green: 0.275, blue: 0.361) // #4D465C (Functional button borders only)
+    public static let outlineVariant           = Color(red: 0.157, green: 0.141, blue: 0.200) // #282433 (Quiet section dividers)
+    public static let error                    = Color(red: 0.949, green: 0.722, blue: 0.710) // #F2B8B5
+    public static let errorContainer           = Color(red: 0.361, green: 0.106, blue: 0.094) // #5C1B18
 
-    // Typography & neutral indicators
-    public static let textPrimary     = Color(red: 0.955, green: 0.955, blue: 0.975)     // #F4F4F9
-    public static let textSecondary   = Color(red: 0.560, green: 0.545, blue: 0.620)     // #8F8B9E
-    public static let textMuted       = Color(red: 0.350, green: 0.335, blue: 0.405)     // #595567
-    public static let danger          = Color(red: 0.85, green: 0.26, blue: 0.36)
-    public static let activeWhite     = Color.white
+    // Material 3 Shape Scale
+    public static let radiusSmall: CGFloat     = 8
+    public static let radiusMedium: CGFloat    = 12
+    public static let radiusLarge: CGFloat     = 16
 
-    public static let cornerSmall: CGFloat = 4
-    public static let cornerMedium: CGFloat = 6
+    // Compatibility aliases so any internal references stay clean
+    public static let textPrimary              = onSurface
+    public static let textSecondary            = onSurfaceVariant
+    public static let textMuted                = onSurfaceMuted
+    public static let danger                   = error
 }
 
-/// Custom vector brand mark: "DRUM" + drumstick-crafted "X" and "Y" (Requirement 14).
+/// Custom vector brand mark: "Drum" + drumstick-crafted "X" and "Y".
 public struct DrumXYLogoMark: View {
     public var compact: Bool = false
 
@@ -38,14 +51,13 @@ public struct DrumXYLogoMark: View {
     }
 
     public var body: some View {
-        HStack(spacing: compact ? 3 : 5) {
-            Text("DRUM")
-                .font(.system(size: compact ? 12 : 14, weight: .bold, design: .default))
-                .tracking(compact ? 1.5 : 2.2)
-                .foregroundColor(DrumXYTheme.textPrimary)
+        HStack(spacing: compact ? 3 : 4) {
+            Text("Drum")
+                .font(.system(size: compact ? 13 : 15, weight: .semibold, design: .default))
+                .foregroundColor(DrumXYTheme.onSurface)
 
             DrumstickXYGlyph()
-                .frame(width: compact ? 24 : 30, height: compact ? 14 : 17)
+                .frame(width: compact ? 22 : 27, height: compact ? 13 : 16)
         }
     }
 }
@@ -58,10 +70,10 @@ public struct DrumstickXYGlyph: View {
         Canvas { ctx, size in
             let w = size.width
             let h = size.height
-            let xLeft: CGFloat = 1
+            let xLeft: CGFloat = 1.5
             let xMid: CGFloat = w * 0.44
             let yLeft: CGFloat = w * 0.54
-            let yRight: CGFloat = w - 1
+            let yRight: CGFloat = w - 1.5
             let top: CGFloat = 2
             let bot: CGFloat = h - 2
 
@@ -70,23 +82,26 @@ public struct DrumstickXYGlyph: View {
                 path.move(to: p1)
                 path.addLine(to: p2)
                 ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                let tipRect = CGRect(x: p2.x - tipRadius, y: p2.y - tipRadius, width: tipRadius * 2, height: tipRadius * 2)
-                ctx.fill(Path(ellipseIn: tipRect), with: .color(DrumXYTheme.purpleBright))
+                if tipRadius > 0.1 {
+                    let tipRect = CGRect(x: p2.x - tipRadius, y: p2.y - tipRadius, width: tipRadius * 2, height: tipRadius * 2)
+                    ctx.fill(Path(ellipseIn: tipRect), with: .color(DrumXYTheme.primary))
+                }
             }
 
             // "X": Two crossed drumsticks with tips at top corners
-            drawStick(from: CGPoint(x: xLeft, y: bot), to: CGPoint(x: xMid, y: top), color: DrumXYTheme.purple, tipRadius: 1.9)
-            drawStick(from: CGPoint(x: xMid, y: bot), to: CGPoint(x: xLeft, y: top), color: DrumXYTheme.purpleBright, tipRadius: 1.9)
+            drawStick(from: CGPoint(x: xLeft, y: bot), to: CGPoint(x: xMid, y: top), color: DrumXYTheme.accentViolet, tipRadius: 1.8)
+            drawStick(from: CGPoint(x: xMid, y: bot), to: CGPoint(x: xLeft, y: top), color: DrumXYTheme.primary, tipRadius: 1.8)
 
-            // "Y": Full right-to-bottom stick + upper-left stick meeting at center fork
+            // "Y": Stem + upper-left & upper-right drumsticks meeting at fork
             let yCenter = CGPoint(x: (yLeft + yRight) * 0.5, y: h * 0.52)
-            drawStick(from: CGPoint(x: yCenter.x, y: bot), to: CGPoint(x: yCenter.x, y: yCenter.y), color: DrumXYTheme.purple, tipRadius: 0.01)
-            drawStick(from: yCenter, to: CGPoint(x: yLeft, y: top), color: DrumXYTheme.purpleBright, tipRadius: 1.9)
-            drawStick(from: yCenter, to: CGPoint(x: yRight, y: top), color: DrumXYTheme.purple, tipRadius: 1.9)
+            drawStick(from: CGPoint(x: yCenter.x, y: bot), to: CGPoint(x: yCenter.x, y: yCenter.y), color: DrumXYTheme.accentViolet, tipRadius: 0)
+            drawStick(from: yCenter, to: CGPoint(x: yLeft, y: top), color: DrumXYTheme.primary, tipRadius: 1.8)
+            drawStick(from: yCenter, to: CGPoint(x: yRight, y: top), color: DrumXYTheme.accentViolet, tipRadius: 1.8)
         }
     }
 }
 
+/// Clean Material 3 section title (sentence case SF Pro, no ALL-CAPS monospace spam).
 public struct SectionHeaderLabel: View {
     public let title: String
     public var trailing: String? = nil
@@ -97,16 +112,16 @@ public struct SectionHeaderLabel: View {
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .tracking(1.4)
-                .foregroundColor(DrumXYTheme.textSecondary)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold, design: .default))
+                .foregroundColor(DrumXYTheme.onSurface)
             Spacer()
-            if let trailing {
+            if let trailing, !trailing.isEmpty {
                 Text(trailing)
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(DrumXYTheme.purpleBright)
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
+                    .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                    .lineLimit(1)
             }
         }
     }

@@ -4,12 +4,13 @@ import UniformTypeIdentifiers
 
 /// UIKit-backed UIDragInteraction handle for reliable cross-process AUv3 MIDI drag-and-drop
 /// directly onto REM DAW / Logic Pro / Cubasis timelines (Requirement 9).
+/// Styled as a Material 3 Filled Primary Pill (or Tonal Pill when accent == false).
 public struct MIDIDragHandle: UIViewRepresentable {
     public let label: String
     public let accent: Bool
     public let midiDataProvider: () -> (data: Data, fileName: String)
 
-    public init(label: String = "DRAG MIDI",
+    public init(label: String = "Drag MIDI",
                 accent: Bool = true,
                 midiDataProvider: @escaping () -> (data: Data, fileName: String)) {
         self.label = label
@@ -45,37 +46,43 @@ public final class MIDIDragContainerView: UIView, UIDragInteractionDelegate {
 
     private func setup() {
         isUserInteractionEnabled = true
-        layer.cornerRadius = 4
-        layer.borderWidth = 1
+        layer.cornerRadius = 15
+        layer.masksToBounds = true
+        layer.borderWidth = 0
 
-        let config = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-        gripImageView.image = UIImage(systemName: "line.3.horizontal.decrease.circle", withConfiguration: config)
+        let config = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        gripImageView.image = UIImage(systemName: "arrow.up.and.down.and.arrow.left.and.right", withConfiguration: config)
         gripImageView.contentMode = .scaleAspectFit
         gripImageView.translatesAutoresizingMaskIntoConstraints = false
 
-        titleLabel.font = UIFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+        titleLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
         titleLabel.textAlignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = UIStackView(arrangedSubviews: [gripImageView, titleLabel])
         stack.axis = .horizontal
-        stack.spacing = 4
+        stack.spacing = 5
         stack.alignment = .center
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            gripImageView.widthAnchor.constraint(equalToConstant: 12),
-            gripImageView.heightAnchor.constraint(equalToConstant: 12)
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+            gripImageView.widthAnchor.constraint(equalToConstant: 13),
+            gripImageView.heightAnchor.constraint(equalToConstant: 13)
         ])
 
         let drag = UIDragInteraction(delegate: self)
         drag.isEnabled = true
         addInteraction(drag)
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height * 0.5
     }
 
     private var lastAccent: Bool?
@@ -89,22 +96,22 @@ public final class MIDIDragContainerView: UIView, UIDragInteractionDelegate {
         guard lastAccent != accent else { return }
         lastAccent = accent
         if accent {
-            backgroundColor = UIColor(red: 0.576, green: 0.200, blue: 0.918, alpha: 0.22)
-            layer.borderColor = UIColor(red: 0.576, green: 0.200, blue: 0.918, alpha: 0.95).cgColor
-            titleLabel.textColor = UIColor(red: 0.95, green: 0.92, blue: 1.0, alpha: 1.0)
-            gripImageView.tintColor = UIColor(red: 0.753, green: 0.518, blue: 0.988, alpha: 1.0)
+            // Material 3 Filled Primary (#D0BCFF) + onPrimary (#22005D)
+            backgroundColor = UIColor(red: 0.816, green: 0.737, blue: 1.000, alpha: 1.0)
+            titleLabel.textColor = UIColor(red: 0.133, green: 0.000, blue: 0.365, alpha: 1.0)
+            gripImageView.tintColor = UIColor(red: 0.133, green: 0.000, blue: 0.365, alpha: 1.0)
         } else {
-            backgroundColor = UIColor(red: 0.08, green: 0.08, blue: 0.11, alpha: 1.0)
-            layer.borderColor = UIColor(red: 0.24, green: 0.21, blue: 0.32, alpha: 1.0).cgColor
-            titleLabel.textColor = UIColor(red: 0.85, green: 0.85, blue: 0.90, alpha: 1.0)
-            gripImageView.tintColor = UIColor(red: 0.65, green: 0.62, blue: 0.72, alpha: 1.0)
+            // Material 3 Secondary Tonal Container (#332D41) + onSecondaryContainer (#E8DEF8)
+            backgroundColor = UIColor(red: 0.200, green: 0.176, blue: 0.255, alpha: 1.0)
+            titleLabel.textColor = UIColor(red: 0.910, green: 0.871, blue: 0.973, alpha: 1.0)
+            gripImageView.tintColor = UIColor(red: 0.816, green: 0.737, blue: 1.000, alpha: 1.0)
         }
     }
 
     public override var intrinsicContentSize: CGSize {
-        let font = titleLabel.font ?? UIFont.monospacedSystemFont(ofSize: 10, weight: .bold)
-        let textSize = (titleLabel.text as NSString?)?.size(withAttributes: [.font: font]) ?? CGSize(width: 60, height: 14)
-        return CGSize(width: textSize.width + 34, height: 26)
+        let font = titleLabel.font ?? UIFont.systemFont(ofSize: 12, weight: .semibold)
+        let textSize = (titleLabel.text as NSString?)?.size(withAttributes: [.font: font]) ?? CGSize(width: 64, height: 15)
+        return CGSize(width: textSize.width + 42, height: 30)
     }
 
     // MARK: - UIDragInteractionDelegate
@@ -119,8 +126,6 @@ public final class MIDIDragContainerView: UIView, UIDragInteractionDelegate {
         let itemProvider = NSItemProvider()
         itemProvider.suggestedName = fileName
 
-        // Register BOTH file representation and raw data representation under UTType.midi ("public.midi-audio")
-        // so every iPadOS DAW (REM DAW, Logic Pro, Cubasis, AUM, GarageBand) accepts the drop cleanly.
         itemProvider.registerFileRepresentation(
             forTypeIdentifier: UTType.midi.identifier,
             fileOptions: [],

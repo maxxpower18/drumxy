@@ -115,7 +115,7 @@ public enum PatternGenerator {
                     if fillAmt > 0.78 { fillBeats = 4.0 }
                     else if fillAmt > 0.45 { fillBeats = 2.0 }
                     else if fillAmt > 0.16 { fillBeats = 1.0 }
-                } else if isBar4 && fillAmt > 0.28 {
+                } else if isBar4 && fillAmt > 0.22 {
                     if fillAmt > 0.85 { fillBeats = 2.0 }
                     else { fillBeats = 1.0 }
                 } else if (bar % 2 == 1) && fillAmt > 0.88 {
@@ -125,6 +125,10 @@ public enum PatternGenerator {
                 // Allow Silent Stop to still create a clean 1-beat drop even at low Fill Amount
                 fillBeats = 1.0
             }
+
+            // v1.5.0 Smarter 4/8-Bar Musical Phrasing (engine-only, zero UI bloat):
+            // Gives multi-bar loops subtle human forward motion across phrases instead of static bar-copy loops.
+            let phrase = musicalPhraseContour(bar: bar, totalBars: clampedBars, intensity: slot.macros.xyIntensity)
 
             let barEvents = generateBar(
                 barIndex: bar,
@@ -140,9 +144,10 @@ public enum PatternGenerator {
                 fillBeats: fillBeats,
                 fillComplexityOverride: nil,
                 fillTypeOverride: nil,
-                complexityBoost: 0.0,
-                intensityBoost: 0.0,
-                crescendoHatLift: false,
+                complexityBoost: phrase.complexityBoost,
+                intensityBoost: phrase.intensityBoost,
+                crescendoHatLift: phrase.hatPickupLift,
+                phrasePickupStep14: phrase.pickupOpenHatOnBeat4And,
                 forceDownbeatCrash: false,
                 suppressDownbeatCrash: false,
                 recordToGrid: true,
@@ -242,12 +247,18 @@ public enum PatternGenerator {
                 var crescendoHatLift = false
 
                 // Progressive Song-Mode Build / Crescendo swell across all bars of this block!
+                var phrasePickupStep14 = false
                 if block.crescendo {
                     let denom = Double(max(1, block.bars - 1))
                     let progress = (block.bars > 1) ? (Double(localBar) / denom) : 1.0 // 0.0 (Bar 1) -> 1.0 (Final Bar)
                     intensityBoost += (-0.18 + progress * 0.36) // Smooth -18% -> +18% dynamic swell
                     complexityBoost += progress * 0.16          // Gradually adds rhythmic motion
                     crescendoHatLift = (progress >= 0.65)       // Opens hi-hat progressively into the climax
+                } else if block.bars >= 4 {
+                    let phrase = musicalPhraseContour(bar: localBar % 8, totalBars: min(8, block.bars), intensity: slot.macros.xyIntensity)
+                    intensityBoost += phrase.intensityBoost * 0.75
+                    complexityBoost += phrase.complexityBoost * 0.75
+                    phrasePickupStep14 = phrase.pickupOpenHatOnBeat4And
                 }
 
                 if isLastBarOfBlock {
@@ -315,6 +326,7 @@ public enum PatternGenerator {
                     complexityBoost: complexityBoost,
                     intensityBoost: intensityBoost,
                     crescendoHatLift: crescendoHatLift,
+                    phrasePickupStep14: phrasePickupStep14,
                     forceDownbeatCrash: forceCrash,
                     suppressDownbeatCrash: suppressCrash,
                     recordToGrid: false,
@@ -335,6 +347,51 @@ public enum PatternGenerator {
             loopEnabled: song.loopSong,
             previewGrid: .empty
         )
+    }
+
+    // MARK: - v1.5.0 Smarter 4/8-Bar Musical Phrasing Contour
+    private struct PhraseContour {
+        let intensityBoost: Double
+        let complexityBoost: Double
+        let hatPickupLift: Bool
+        let pickupOpenHatOnBeat4And: Bool
+    }
+
+    private static func musicalPhraseContour(bar: Int, totalBars: Int, intensity: Double) -> PhraseContour {
+        guard totalBars >= 4 else {
+            return PhraseContour(intensityBoost: 0.0, complexityBoost: 0.0, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+        }
+        if totalBars >= 8 {
+            switch bar % 8 {
+            case 0: // Bar 1: Grounded opening statement
+                return PhraseContour(intensityBoost: 0.00, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 1: // Bar 2: Settled pocket breath
+                return PhraseContour(intensityBoost: -0.02, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 2: // Bar 3: Subtle pre-turnaround lift
+                return PhraseContour(intensityBoost: 0.025, complexityBoost: 0.035, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.36)
+            case 3: // Bar 4: Mid-phrase turnaround
+                return PhraseContour(intensityBoost: 0.04, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 4: // Bar 5: Opened-up second half of 8-bar phrase
+                return PhraseContour(intensityBoost: 0.055, complexityBoost: 0.06, hatPickupLift: intensity > 0.62, pickupOpenHatOnBeat4And: false)
+            case 5: // Bar 6: Driving second-half groove
+                return PhraseContour(intensityBoost: 0.045, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 6: // Bar 7: Pre-climax lift into Bar 8
+                return PhraseContour(intensityBoost: 0.07, complexityBoost: 0.075, hatPickupLift: intensity > 0.56, pickupOpenHatOnBeat4And: intensity > 0.30)
+            default: // Bar 8: Full phrase resolution into Bar 8 fill
+                return PhraseContour(intensityBoost: 0.09, complexityBoost: 0.09, hatPickupLift: intensity > 0.50, pickupOpenHatOnBeat4And: false)
+            }
+        } else {
+            switch bar % 4 {
+            case 0: // Bar 1: Anchored home groove
+                return PhraseContour(intensityBoost: 0.00, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 1: // Bar 2: Relaxed pocket
+                return PhraseContour(intensityBoost: -0.02, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 2: // Bar 3: Subtle lift + open-hat pickup on beat 4-&
+                return PhraseContour(intensityBoost: 0.035, complexityBoost: 0.045, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.34)
+            default: // Bar 4: Phrase turnaround leading into fill
+                return PhraseContour(intensityBoost: 0.06, complexityBoost: 0.065, hatPickupLift: intensity > 0.64, pickupOpenHatOnBeat4And: false)
+            }
+        }
     }
 
     // MARK: - Hi-Hat Choke Post-Pass (Open Hi-Hat cleanly truncates before next Closed/Pedal hit)
@@ -492,6 +549,7 @@ public enum PatternGenerator {
                                     complexityBoost: Double,
                                     intensityBoost: Double,
                                     crescendoHatLift: Bool,
+                                    phrasePickupStep14: Bool = false,
                                     forceDownbeatCrash: Bool,
                                     suppressDownbeatCrash: Bool,
                                     recordToGrid: Bool,
@@ -680,9 +738,20 @@ public enum PatternGenerator {
             }
 
             // --- LEAD HAND (HATS / RIDE / LOW TOM OVERRIDE) WITH R/L VELOCITY CONTOUR ---
-            let effectiveLead: LeadHandOverride = (crescendoHatLift && slot.leadHand == .auto && mutated.hatMode != .rideEighth && mutated.hatMode != .rideBellDrive && mutated.hatMode != .floorTomDrive && (stepInBar % 4 == 2))
-                ? .hatOpen
-                : slot.leadHand
+            let isPhraseOpenBark = phrasePickupStep14
+                && stepInBar == 14
+                && slot.leadHand == .auto
+                && !isElectronic
+                && (mutated.hatMode == .eighth || mutated.hatMode == .eighthAccent || mutated.hatMode == .sixteenth)
+
+            let effectiveLead: LeadHandOverride = {
+                if slot.leadHand != .auto { return slot.leadHand }
+                if isPhraseOpenBark { return .hatOpen }
+                if crescendoHatLift && mutated.hatMode != .rideEighth && mutated.hatMode != .rideBellDrive && mutated.hatMode != .floorTomDrive && (stepInBar % 4 == 2) {
+                    return .hatOpen
+                }
+                return .auto
+            }()
 
             synthesizeLeadHandStep(
                 stepInBar: stepInBar,

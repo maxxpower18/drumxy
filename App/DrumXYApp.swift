@@ -19,77 +19,74 @@ private struct StandaloneContainerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Standalone Preview Strip
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
+            // Standalone Preview Strip (Material 3 Dark)
+            HStack(spacing: 12) {
+                HStack(spacing: 7) {
                     Circle()
-                        .fill(DrumXYTheme.purpleBright)
-                        .frame(width: 6, height: 6)
-                    Text("AUv3 MIDI FX READY · LOAD \"maxxpower18: DrumXY\" BEFORE ONESHOT IN REM DAW")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(DrumXYTheme.textSecondary)
+                        .fill(DrumXYTheme.primary)
+                        .frame(width: 7, height: 7)
+                    Text("AUv3 MIDI FX ready · Load “maxxpower18: DrumXY” before OneShot in REM DAW")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .lineLimit(1)
                 }
 
                 Spacer()
 
                 // Standalone tempo & visual transport preview
-                HStack(spacing: 6) {
-                    Button {
-                        vm.currentTempo = max(50, vm.currentTempo - 5)
-                    } label: {
-                        Text("−")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(DrumXYTheme.textSecondary)
-                            .frame(width: 22, height: 22)
-                            .background(DrumXYTheme.surface)
-                            .cornerRadius(3)
-                    }
-                    .buttonStyle(.plain)
+                HStack(spacing: 8) {
+                    HStack(spacing: 2) {
+                        Button {
+                            vm.currentTempo = max(50, vm.currentTempo - 5)
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.plain)
 
-                    Text("\(Int(vm.currentTempo.rounded())) BPM")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(DrumXYTheme.textPrimary)
-                        .frame(width: 56)
+                        Text("\(Int(vm.currentTempo.rounded())) BPM")
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundColor(DrumXYTheme.onSurface)
+                            .frame(width: 62)
 
-                    Button {
-                        vm.currentTempo = min(240, vm.currentTempo + 5)
-                    } label: {
-                        Text("+")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(DrumXYTheme.textSecondary)
-                            .frame(width: 22, height: 22)
-                            .background(DrumXYTheme.surface)
-                            .cornerRadius(3)
+                        Button {
+                            vm.currentTempo = min(240, vm.currentTempo + 5)
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 4)
+                    .background(DrumXYTheme.surfaceContainer)
+                    .clipShape(Capsule())
 
                     Button {
                         vm.toggleStandalonePreview()
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Image(systemName: vm.standalonePlaying ? "stop.fill" : "play.fill")
-                                .font(.system(size: 9))
-                            Text(vm.standalonePlaying ? "STOP" : "PREVIEW")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .font(.system(size: 10))
+                            Text(vm.standalonePlaying ? "Stop" : "Preview")
+                                .font(.system(size: 12, weight: .semibold))
                         }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(vm.standalonePlaying ? DrumXYTheme.purple : DrumXYTheme.surfaceElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .stroke(DrumXYTheme.purple, lineWidth: 1)
-                        )
-                        .cornerRadius(4)
+                        .foregroundColor(vm.standalonePlaying ? DrumXYTheme.onPrimary : DrumXYTheme.onSecondaryContainer)
+                        .padding(.horizontal, 13)
+                        .frame(height: 28)
+                        .background(vm.standalonePlaying ? DrumXYTheme.primary : DrumXYTheme.secondaryContainer)
+                        .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(DrumXYTheme.surfaceSubtle)
-            .overlay(Rectangle().fill(DrumXYTheme.hairline).frame(height: 1), alignment: .bottom)
+            .padding(.vertical, 7)
+            .background(DrumXYTheme.surfaceBar)
+            .overlay(Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1), alignment: .bottom)
 
             MainPluginView(vm: vm)
         }

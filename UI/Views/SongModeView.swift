@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Song Mode arranger page with Smart Section Transition Logic (Requirement 13).
+/// Material 3 Dark Song Mode arranger with Smart Section Transition Logic & Build/Crescendo (Requirement 13).
 /// Smart Chorus fills & energy-aware transitions ONLY operate when Song Mode is enabled.
 public struct SongModeView: View {
     @ObservedObject public var vm: DrumXYViewModel
@@ -11,27 +11,23 @@ public struct SongModeView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Top Song Mode Control Bar
             songHeaderBar
-
-            // Quick-Add Bar from the 20 Pattern Slots
             quickAddSlotStrip
 
-            // Arranged Song Timeline List
             if vm.song.blocks.isEmpty {
                 VStack(spacing: 8) {
                     Spacer()
-                    Text("NO SONG BLOCKS ARRANGED")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(DrumXYTheme.textSecondary)
-                    Text("Tap any of your 20 slots above to build a song arrangement.")
-                        .font(.system(size: 11))
-                        .foregroundColor(DrumXYTheme.textMuted)
+                    Text("No song sections yet")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurface)
+                    Text("Tap any of your 20 slots above to start building an arrangement.")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                     Spacer()
                 }
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 8) {
                         let startBars = computeBlockStartBars()
                         ForEach(Array(vm.song.blocks.enumerated()), id: \.element.id) { idx, block in
                             songBlockRow(index: idx, block: block, startBar: startBars[idx])
@@ -41,7 +37,7 @@ public struct SongModeView: View {
                             }
                         }
                     }
-                    .padding(10)
+                    .padding(12)
                 }
             }
         }
@@ -51,193 +47,179 @@ public struct SongModeView: View {
     // MARK: - Top Song Mode Control Bar
     private var songHeaderBar: some View {
         HStack(spacing: 8) {
-            // Enable / Disable Song Mode
             Button {
                 vm.setSongModeEnabled(!vm.song.isEnabled)
             } label: {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(vm.song.isEnabled ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
+                        .fill(vm.song.isEnabled ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
                         .frame(width: 7, height: 7)
-                    Text(vm.song.isEnabled ? "SONG MODE: ON" : "SONG MODE: OFF")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(vm.song.isEnabled ? .white : DrumXYTheme.textSecondary)
+                    Text(vm.song.isEnabled ? "Song Mode On" : "Song Mode Off")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(vm.song.isEnabled ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(vm.song.isEnabled ? DrumXYTheme.purple : DrumXYTheme.surfaceElevated)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.song.isEnabled ? DrumXYTheme.purpleBright : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(vm.song.isEnabled ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
-            // Smart Chorus/Transition Fill Logic toggle
             Button {
                 vm.toggleSongSmartTransitions()
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "waveform.path.ecg")
-                        .font(.system(size: 10, weight: .semibold))
-                    Text(vm.song.smartTransitions ? "SMART FILLS: ON" : "SMART FILLS: OFF")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(vm.song.smartTransitions ? "Smart Fills" : "Smart Fills Off")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .foregroundColor(vm.song.smartTransitions ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(vm.song.smartTransitions ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.song.smartTransitions ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .foregroundColor(vm.song.smartTransitions ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurfaceMuted)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(vm.song.smartTransitions ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
             Button {
                 vm.toggleSongLoop()
             } label: {
-                Text(vm.song.loopSong ? "LOOP: ON" : "LOOP: OFF")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(vm.song.loopSong ? DrumXYTheme.textPrimary : DrumXYTheme.textMuted)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(DrumXYTheme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                            .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                    )
-                    .cornerRadius(DrumXYTheme.cornerSmall)
+                HStack(spacing: 5) {
+                    Image(systemName: "repeat")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(vm.song.loopSong ? "Loop On" : "Loop Off")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundColor(vm.song.loopSong ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurfaceMuted)
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(vm.song.loopSong ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
             Spacer()
 
-            Text("\(vm.song.totalBars) BARS TOTAL")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(DrumXYTheme.textSecondary)
+            Text("\(vm.song.totalBars) bars")
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundColor(DrumXYTheme.onSurfaceVariant)
 
-            MIDIDragHandle(label: "DRAG SONG MIDI", accent: true) {
+            MIDIDragHandle(label: "Drag Song MIDI", accent: true) {
                 vm.currentSongMIDIData()
             }
             .fixedSize()
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(DrumXYTheme.surfaceSubtle)
+        .background(DrumXYTheme.surfaceBar)
         .overlay(
-            Rectangle().fill(DrumXYTheme.hairline).frame(height: 1),
+            Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1),
             alignment: .bottom
         )
     }
 
     // MARK: - Quick-Add Bar for the 20 Slots
     private var quickAddSlotStrip: some View {
-        HStack(spacing: 6) {
-            Text("+ ADD SLOT")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundColor(DrumXYTheme.purpleBright)
-                .padding(.leading, 10)
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Add")
+                    .font(.system(size: 11.5, weight: .semibold))
+            }
+            .foregroundColor(DrumXYTheme.primary)
+            .padding(.leading, 12)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     ForEach(vm.slots) { slot in
                         Button {
                             vm.addSongBlock(slotIndex: slot.index, bars: 4)
                         } label: {
-                            HStack(spacing: 3) {
-                                Text(String(format: "%02d", slot.index + 1))
-                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                    .foregroundColor(DrumXYTheme.purpleBright)
+                            HStack(spacing: 5) {
+                                Text("\(slot.index + 1)")
+                                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(DrumXYTheme.primary)
                                 Text(slot.name)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundColor(DrumXYTheme.textPrimary)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(DrumXYTheme.onSurface)
                             }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 5)
-                            .background(DrumXYTheme.surface)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                                    .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                            )
-                            .cornerRadius(DrumXYTheme.cornerSmall)
+                            .padding(.horizontal, 11)
+                            .frame(height: 28)
+                            .background(DrumXYTheme.surfaceContainer)
+                            .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 7)
             }
         }
         .background(DrumXYTheme.background)
         .overlay(
-            Rectangle().fill(DrumXYTheme.hairline).frame(height: 1),
+            Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1),
             alignment: .bottom
         )
     }
 
-    // MARK: - Single Arranged Block Row
+    // MARK: - Single Arranged Block Card (Borderless Material 3 Surface)
     private func songBlockRow(index: Int, block: SongBlock, startBar: Int) -> some View {
         let slot = vm.slots[max(0, min(vm.slots.count - 1, block.slotIndex))]
         let pat = PatternLibrary.shared.pattern(id: slot.patternId)
         let isPlayingBlock = (vm.activeSongBlockIndex == index && vm.isPlaying && vm.song.isEnabled)
         let endBar = startBar + block.bars - 1
 
-        return HStack(spacing: 10) {
-            // Bar Range Badge
+        return HStack(spacing: 12) {
+            // Bar Range column
             VStack(alignment: .leading, spacing: 2) {
-                Text("BAR \(startBar)–\(endBar)")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(isPlayingBlock ? DrumXYTheme.purpleBright : DrumXYTheme.textSecondary)
-                Text(String(format: "SLOT %02d", slot.index + 1))
-                    .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                    .foregroundColor(DrumXYTheme.textMuted)
+                Text("Bar \(startBar)–\(endBar)")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundColor(isPlayingBlock ? DrumXYTheme.primary : DrumXYTheme.onSurface)
+                Text("Slot \(slot.index + 1)")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundColor(DrumXYTheme.onSurfaceMuted)
             }
-            .frame(width: 72, alignment: .leading)
+            .frame(width: 78, alignment: .leading)
 
-            // Slot & Pattern Info (tap to jump/edit that slot)
+            // Slot & Pattern Info
             Button {
                 vm.selectSlot(slot.index)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(slot.name)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(DrumXYTheme.textPrimary)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurface)
                     Text("\(slot.genre.rawValue) · \(pat.name)")
-                        .font(.system(size: 10))
-                        .foregroundColor(DrumXYTheme.textSecondary)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
 
-            // Progressive Build / Crescendo toggle for this Song Block
+            // Progressive Build / Crescendo chip
             Button {
                 var updated = block
                 updated.crescendo.toggle()
                 vm.updateSongBlock(updated)
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: "chart.line.uptrend.xyaxis")
-                        .font(.system(size: 8.5, weight: .bold))
-                    Text("BUILD")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("Build")
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .foregroundColor(block.crescendo ? .white : DrumXYTheme.textMuted)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 5)
-                .background(block.crescendo ? DrumXYTheme.purple : DrumXYTheme.background)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(block.crescendo ? DrumXYTheme.purpleBright : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .foregroundColor(block.crescendo ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceMuted)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(block.crescendo ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
-            // Section Role Picker (drives Smart Song Transition Logic!)
+            // Section Role Picker
             Menu {
                 ForEach(SongSectionRole.allCases) { role in
                     Button(role.rawValue) {
@@ -247,17 +229,19 @@ public struct SongModeView: View {
                     }
                 }
             } label: {
-                Text(block.sectionRole.rawValue.uppercased())
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(block.sectionRole == .chorus || block.sectionRole == .solo ? DrumXYTheme.purpleBright : DrumXYTheme.textPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(block.sectionRole == .chorus ? DrumXYTheme.purpleTint : DrumXYTheme.background)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                            .stroke(block.sectionRole == .chorus ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                    )
-                    .cornerRadius(DrumXYTheme.cornerSmall)
+                let highEnergy = (block.sectionRole == .chorus || block.sectionRole == .solo)
+                HStack(spacing: 4) {
+                    Text(block.sectionRole.rawValue)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(highEnergy ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurface)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(highEnergy ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(highEnergy ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainerHigh)
+                .clipShape(Capsule())
             }
 
             // Bars length picker
@@ -270,68 +254,66 @@ public struct SongModeView: View {
                     }
                 }
             } label: {
-                Text("\(block.bars) BARS")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(DrumXYTheme.textPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(DrumXYTheme.background)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                            .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                    )
-                    .cornerRadius(DrumXYTheme.cornerSmall)
+                HStack(spacing: 4) {
+                    Text("\(block.bars) bars")
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundColor(DrumXYTheme.onSurface)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(DrumXYTheme.surfaceContainerHigh)
+                .clipShape(Capsule())
             }
 
-            // Reorder / Duplicate / Delete buttons
-            HStack(spacing: 4) {
+            // Clean circular tonal action icons
+            HStack(spacing: 5) {
                 iconBtn("chevron.up") { vm.moveSongBlock(id: block.id, direction: -1) }
                 iconBtn("chevron.down") { vm.moveSongBlock(id: block.id, direction: 1) }
                 iconBtn("plus.square.on.square") { vm.duplicateSongBlock(id: block.id) }
-                iconBtn("trash", tint: DrumXYTheme.danger) { vm.removeSongBlock(id: block.id) }
+                iconBtn("trash", tint: DrumXYTheme.error) { vm.removeSongBlock(id: block.id) }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(isPlayingBlock ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
-        .overlay(
-            RoundedRectangle(cornerRadius: DrumXYTheme.cornerMedium)
-                .stroke(isPlayingBlock ? DrumXYTheme.purpleBright : DrumXYTheme.hairline, lineWidth: 1)
-        )
-        .cornerRadius(DrumXYTheme.cornerMedium)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(isPlayingBlock ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
     }
 
     @ViewBuilder
     private func transitionIndicator(from current: SongBlock, to next: SongBlock) -> some View {
         let delta = next.sectionRole.energyTier - current.sectionRole.energyTier
         let active = vm.song.isEnabled
+        let isDrop = (current.transitionStyle == .dropStop1Beat || current.transitionStyle == .dropStop2Beats)
         let text: String = {
             switch current.transitionStyle {
             case .dropStop1Beat:
-                return "DROP STOP · 1-BEAT SILENCE → CRASH DOWNBEAT"
+                return "1-Beat Drop Stop → Crash"
             case .dropStop2Beats:
-                return "DROP STOP · 2-BEAT SILENCE → CRASH DOWNBEAT"
+                return "2-Beat Drop Stop → Crash"
             case .bigFill:
-                return "BIG BUILD FILL → CRASH DOWNBEAT"
+                return "Big Build Fill → Crash"
             case .turnaround:
-                return "1-BEAT TURNAROUND FILL"
+                return "1-Beat Turnaround"
             case .direct:
-                return "DIRECT TRANSITION"
+                return "Direct Transition"
             case .auto:
-                if !vm.song.smartTransitions { return "AUTO · DIRECT (SMART OFF)" }
+                if !vm.song.smartTransitions { return "Auto · Direct (Smart Off)" }
                 if next.sectionRole == .chorus || next.sectionRole == .solo || delta >= 1 {
                     let big = (delta >= 2) || (current.sectionRole == .preChorus && next.sectionRole == .chorus)
-                    return big ? "AUTO SMART · 4-BEAT CHORUS BUILD → CRASH" : "AUTO SMART · 2-BEAT CHORUS FILL → CRASH"
+                    return big ? "Smart · 4-Beat Chorus Build → Crash" : "Smart · 2-Beat Chorus Fill → Crash"
                 }
                 if delta <= -1 {
-                    return "AUTO SMART · SOFT RESOLVING TURNAROUND"
+                    return "Smart · Soft Turnaround"
                 }
-                return "AUTO SMART · PHRASE TURNAROUND"
+                return "Smart · Phrase Turnaround"
             }
         }()
 
-        HStack(spacing: 6) {
-            Rectangle().fill(DrumXYTheme.hairline).frame(width: 24, height: 1)
+        HStack(spacing: 8) {
+            Rectangle().fill(DrumXYTheme.outlineVariant).frame(width: 28, height: 1)
 
             Menu {
                 ForEach(SongTransitionStyle.allCases) { style in
@@ -349,42 +331,33 @@ public struct SongModeView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Text(text)
-                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                        .tracking(0.6)
-                        .foregroundColor(active ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(active ? (isDrop ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.primary) : DrumXYTheme.onSurfaceMuted)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 7.5, weight: .bold))
-                        .foregroundColor(DrumXYTheme.purpleBright.opacity(0.8))
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(active ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(current.transitionStyle == .dropStop1Beat || current.transitionStyle == .dropStop2Beats ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 3)
-                        .stroke(current.transitionStyle == .auto ? DrumXYTheme.hairline : DrumXYTheme.purple, lineWidth: 1)
-                )
-                .cornerRadius(3)
+                .padding(.horizontal, 11)
+                .frame(height: 24)
+                .background(isDrop ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainer)
+                .clipShape(Capsule())
             }
 
-            Rectangle().fill(DrumXYTheme.hairline).frame(height: 1)
+            Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1)
         }
         .padding(.horizontal, 12)
     }
 
-    private func iconBtn(_ systemName: String, tint: Color = DrumXYTheme.textSecondary, action: @escaping () -> Void) -> some View {
+    private func iconBtn(_ systemName: String, tint: Color = DrumXYTheme.onSurfaceVariant, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundColor(tint)
-                .frame(width: 24, height: 24)
-                .background(DrumXYTheme.background)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 3)
-                        .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(3)
+                .frame(width: 28, height: 28)
+                .background(DrumXYTheme.surfaceContainerHigh)
+                .clipShape(Circle())
         }
         .buttonStyle(.plain)
     }

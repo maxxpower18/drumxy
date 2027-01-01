@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Modal Preset & Kit Map manager (Requirement 15).
+/// Material 3 Dark Modal Preset & Kit Map Library (Requirement 15).
 public struct PresetSheetView: View {
     @ObservedObject public var vm: DrumXYViewModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var selectedTab: Int = 0 // 0 = Overall Presets, 1 = Kit Maps
+    @State private var selectedTab: Int = 0 // 0 = Sessions, 1 = Kit Maps
     @State private var saveName: String = ""
 
     public init(vm: DrumXYViewModel) {
@@ -15,44 +15,52 @@ public struct PresetSheetView: View {
     public var body: some View {
         VStack(spacing: 0) {
             // Sheet Header
-            HStack {
+            HStack(spacing: 10) {
                 DrumXYLogoMark(compact: true)
-                Text("LIBRARY")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .tracking(1.4)
-                    .foregroundColor(DrumXYTheme.textSecondary)
+                Text("Library")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(DrumXYTheme.onSurface)
                 Spacer()
-                Button("DONE") {
+                Button {
                     dismiss()
+                } label: {
+                    Text("Done")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.primary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(DrumXYTheme.secondaryContainer)
+                        .clipShape(Capsule())
                 }
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .foregroundColor(DrumXYTheme.purpleBright)
+                .buttonStyle(.plain)
             }
-            .padding(14)
-            .background(DrumXYTheme.surface)
-            .overlay(Rectangle().fill(DrumXYTheme.hairline).frame(height: 1), alignment: .bottom)
+            .padding(16)
+            .background(DrumXYTheme.surfaceBar)
+            .overlay(Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1), alignment: .bottom)
 
-            // Tab Switcher
-            HStack(spacing: 4) {
-                tabButton("OVERALL PRESETS", index: 0)
-                tabButton("KIT MAPS", index: 1)
+            // Material 3 Pill Segmented Tab Switcher
+            HStack(spacing: 3) {
+                tabButton("Overall Presets", index: 0)
+                tabButton("Kit Maps", index: 1)
             }
-            .padding(10)
+            .padding(3)
+            .background(DrumXYTheme.surfaceContainer)
+            .clipShape(Capsule())
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
 
             // Save New Input Bar
             HStack(spacing: 8) {
-                TextField(selectedTab == 0 ? "Preset name..." : "Kit Map name...", text: $saveName)
-                    .font(.system(size: 12))
-                    .foregroundColor(DrumXYTheme.textPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(DrumXYTheme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                            .stroke(DrumXYTheme.hairlineStrong, lineWidth: 1)
-                    )
-                    .cornerRadius(DrumXYTheme.cornerSmall)
+                TextField(selectedTab == 0 ? "New preset name..." : "New kit map name...", text: $saveName)
+                    .font(.system(size: 13))
+                    .foregroundColor(DrumXYTheme.onSurface)
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                    .background(DrumXYTheme.surfaceContainerHigh)
+                    .clipShape(Capsule())
 
+                let isEmpty = saveName.trimmingCharacters(in: .whitespaces).isEmpty
                 Button {
                     if selectedTab == 0 {
                         vm.saveCurrentPreset(named: saveName)
@@ -61,30 +69,31 @@ public struct PresetSheetView: View {
                     }
                     saveName = ""
                 } label: {
-                    Text(selectedTab == 0 ? "SAVE PRESET" : "SAVE KIT MAP")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(saveName.trimmingCharacters(in: .whitespaces).isEmpty ? DrumXYTheme.hairline : DrumXYTheme.purple)
-                        .cornerRadius(DrumXYTheme.cornerSmall)
+                    Text(selectedTab == 0 ? "Save Preset" : "Save Kit Map")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(isEmpty ? DrumXYTheme.onSurfaceMuted : DrumXYTheme.onPrimary)
+                        .padding(.horizontal, 16)
+                        .frame(height: 38)
+                        .background(isEmpty ? DrumXYTheme.surfaceContainer : DrumXYTheme.primary)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(saveName.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(isEmpty)
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
 
-            // List Content
+            // Grouped List Content
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 14) {
                     if selectedTab == 0 {
                         presetListContent
                     } else {
                         kitMapListContent
                     }
                 }
-                .padding(10)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 20)
             }
         }
         .background(DrumXYTheme.background)
@@ -94,148 +103,196 @@ public struct PresetSheetView: View {
     @ViewBuilder
     private var presetListContent: some View {
         if !vm.userPresets.isEmpty {
-            SectionHeaderLabel("User Presets", trailing: "\(vm.userPresets.count)")
-            ForEach(vm.userPresets) { preset in
-                HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeaderLabel("User Presets", trailing: "\(vm.userPresets.count)")
+                    .padding(.horizontal, 4)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(vm.userPresets.enumerated()), id: \.element.id) { idx, preset in
+                        let current = (vm.currentPresetName == preset.name)
+                        HStack(spacing: 10) {
+                            Button {
+                                vm.applyPreset(preset)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(preset.name)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundColor(current ? DrumXYTheme.primary : DrumXYTheme.onSurface)
+                                    Text("20 Slots · \(preset.song.blocks.count) Song Blocks · \(preset.kitMap.name)")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                vm.deleteUserPreset(preset)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(DrumXYTheme.error)
+                                    .frame(width: 30, height: 30)
+                                    .background(DrumXYTheme.surfaceContainerHigh)
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(current ? DrumXYTheme.secondaryContainer.opacity(0.6) : Color.clear)
+
+                        if idx + 1 < vm.userPresets.count {
+                            Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1).padding(.leading, 14)
+                        }
+                    }
+                }
+                .background(DrumXYTheme.surfaceContainerLow)
+                .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeaderLabel("Factory Sessions", trailing: "\(PresetStore.factoryPresets.count)")
+                .padding(.horizontal, 4)
+
+            VStack(spacing: 0) {
+                ForEach(Array(PresetStore.factoryPresets.enumerated()), id: \.element.id) { idx, preset in
+                    let current = (vm.currentPresetName == preset.name)
                     Button {
                         vm.applyPreset(preset)
                         dismiss()
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(preset.name)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(DrumXYTheme.textPrimary)
-                            Text("20 Slots · \(preset.song.blocks.count) Song Blocks · \(preset.kitMap.name)")
-                                .font(.system(size: 10))
-                                .foregroundColor(DrumXYTheme.textSecondary)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(preset.name)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(current ? DrumXYTheme.primary : DrumXYTheme.onSurface)
+                                Text(preset.slots.first?.genre.rawValue ?? "Session")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                            }
+                            Spacer()
+                            Text(current ? "Active" : "Load")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(current ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
+                                .padding(.horizontal, 10)
+                                .frame(height: 26)
+                                .background(current ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+                                .clipShape(Capsule())
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(current ? DrumXYTheme.secondaryContainer.opacity(0.6) : Color.clear)
                     }
                     .buttonStyle(.plain)
 
-                    Button {
-                        vm.deleteUserPreset(preset)
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundColor(DrumXYTheme.danger)
-                            .padding(6)
+                    if idx + 1 < PresetStore.factoryPresets.count {
+                        Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1).padding(.leading, 14)
                     }
-                    .buttonStyle(.plain)
                 }
-                .padding(10)
-                .background(DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.currentPresetName == preset.name ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
             }
-        }
-
-        SectionHeaderLabel("Factory Sessions", trailing: "\(PresetStore.factoryPresets.count)")
-        ForEach(PresetStore.factoryPresets) { preset in
-            Button {
-                vm.applyPreset(preset)
-                dismiss()
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(preset.name)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(DrumXYTheme.textPrimary)
-                        Text(preset.slots.first?.genre.rawValue ?? "Session")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(DrumXYTheme.purpleBright)
-                    }
-                    Spacer()
-                    Text("LOAD")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(DrumXYTheme.textSecondary)
-                }
-                .padding(10)
-                .background(DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.currentPresetName == preset.name ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
-            }
-            .buttonStyle(.plain)
+            .background(DrumXYTheme.surfaceContainerLow)
+            .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
         }
     }
 
     @ViewBuilder
     private var kitMapListContent: some View {
         if !vm.userKitMaps.isEmpty {
-            SectionHeaderLabel("User Kit Maps", trailing: "\(vm.userKitMaps.count)")
-            ForEach(vm.userKitMaps) { map in
-                HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeaderLabel("User Kit Maps", trailing: "\(vm.userKitMaps.count)")
+                    .padding(.horizontal, 4)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(vm.userKitMaps.enumerated()), id: \.element.id) { idx, map in
+                        let current = (vm.kitMap.name == map.name)
+                        HStack(spacing: 10) {
+                            Button {
+                                vm.applyKitMap(map)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(map.name)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundColor(current ? DrumXYTheme.primary : DrumXYTheme.onSurface)
+                                    Text("MIDI Ch \(map.midiChannel + 1) · Middle C = \(map.middleCIsC3 ? "C3" : "C4")")
+                                        .font(.system(size: 11.5).monospacedDigit())
+                                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                vm.deleteUserKitMap(map)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(DrumXYTheme.error)
+                                    .frame(width: 30, height: 30)
+                                    .background(DrumXYTheme.surfaceContainerHigh)
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(current ? DrumXYTheme.secondaryContainer.opacity(0.6) : Color.clear)
+
+                        if idx + 1 < vm.userKitMaps.count {
+                            Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1).padding(.leading, 14)
+                        }
+                    }
+                }
+                .background(DrumXYTheme.surfaceContainerLow)
+                .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeaderLabel("Factory OneShot Kit Maps", trailing: "\(KitMap.factoryKitMaps.count)")
+                .padding(.horizontal, 4)
+
+            VStack(spacing: 0) {
+                ForEach(Array(KitMap.factoryKitMaps.enumerated()), id: \.element.id) { idx, map in
+                    let current = (vm.kitMap.name == map.name)
                     Button {
                         vm.applyKitMap(map)
                         dismiss()
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(map.name)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(DrumXYTheme.textPrimary)
-                            Text("MIDI Ch \(map.midiChannel + 1) · \(map.middleCIsC3 ? "C3" : "C4")")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundColor(DrumXYTheme.textSecondary)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(map.name)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(current ? DrumXYTheme.primary : DrumXYTheme.onSurface)
+                                Text("MIDI Ch \(map.midiChannel + 1) · Klevgrand OneShot")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                            }
+                            Spacer()
+                            Text(current ? "Active" : "Load")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(current ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
+                                .padding(.horizontal, 10)
+                                .frame(height: 26)
+                                .background(current ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+                                .clipShape(Capsule())
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(current ? DrumXYTheme.secondaryContainer.opacity(0.6) : Color.clear)
                     }
                     .buttonStyle(.plain)
 
-                    Button {
-                        vm.deleteUserKitMap(map)
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundColor(DrumXYTheme.danger)
-                            .padding(6)
+                    if idx + 1 < KitMap.factoryKitMaps.count {
+                        Rectangle().fill(DrumXYTheme.outlineVariant).frame(height: 1).padding(.leading, 14)
                     }
-                    .buttonStyle(.plain)
                 }
-                .padding(10)
-                .background(DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.kitMap.name == map.name ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
             }
-        }
-
-        SectionHeaderLabel("Factory OneShot Kit Maps", trailing: "\(KitMap.factoryKitMaps.count)")
-        ForEach(KitMap.factoryKitMaps) { map in
-            Button {
-                vm.applyKitMap(map)
-                dismiss()
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(map.name)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(DrumXYTheme.textPrimary)
-                        Text("MIDI Ch \(map.midiChannel + 1) · Klevgrand OneShot")
-                            .font(.system(size: 10))
-                            .foregroundColor(DrumXYTheme.textSecondary)
-                    }
-                    Spacer()
-                    Text("LOAD")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(DrumXYTheme.purpleBright)
-                }
-                .padding(10)
-                .background(DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(vm.kitMap.name == map.name ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
-            }
-            .buttonStyle(.plain)
+            .background(DrumXYTheme.surfaceContainerLow)
+            .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
         }
     }
 
@@ -245,17 +302,12 @@ public struct PresetSheetView: View {
             selectedTab = index
         } label: {
             Text(title)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundColor(active ? .white : DrumXYTheme.textSecondary)
+                .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                .foregroundColor(active ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(active ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                        .stroke(active ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                )
-                .cornerRadius(DrumXYTheme.cornerSmall)
+                .frame(height: 32)
+                .background(active ? DrumXYTheme.primaryContainer : Color.clear)
+                .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }

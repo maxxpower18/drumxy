@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Horizontal strip for the 20 renameable pattern slots (Requirement 12).
-/// Tap to switch slot; long-press or tap pencil button to rename or duplicate.
+/// Horizontal quick-access strip for all 20 renameable pattern slots (Requirement 12).
+/// Borderless Material 3 tonal pills with quiet numeric index and context menu actions.
 public struct SlotStripView: View {
     @ObservedObject public var vm: DrumXYViewModel
     @State private var renamingSlotIndex: Int? = nil
@@ -12,38 +12,33 @@ public struct SlotStripView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            Text("SLOTS")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .tracking(1.2)
-                .foregroundColor(DrumXYTheme.textMuted)
-                .padding(.leading, 10)
+        HStack(spacing: 8) {
+            Text("Slots")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                .padding(.leading, 12)
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         ForEach(vm.slots) { slot in
                             let selected = (slot.index == vm.activeSlotIndex)
                             Button {
                                 vm.selectSlot(slot.index)
                             } label: {
-                                HStack(spacing: 4) {
-                                    Text(String(format: "%02d", slot.index + 1))
-                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                        .foregroundColor(selected ? DrumXYTheme.purpleBright : DrumXYTheme.textMuted)
+                                HStack(spacing: 5) {
+                                    Text("\(slot.index + 1)")
+                                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                        .foregroundColor(selected ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
                                     Text(slot.name)
-                                        .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                                        .foregroundColor(selected ? DrumXYTheme.textPrimary : DrumXYTheme.textSecondary)
+                                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                                        .foregroundColor(selected ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
                                         .lineLimit(1)
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(selected ? DrumXYTheme.purpleTint : DrumXYTheme.surface)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                                        .stroke(selected ? DrumXYTheme.purple : DrumXYTheme.hairline, lineWidth: 1)
-                                )
-                                .cornerRadius(DrumXYTheme.cornerSmall)
+                                .padding(.horizontal, 11)
+                                .frame(height: 28)
+                                .background(selected ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainer)
+                                .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                             .id(slot.index)
@@ -61,10 +56,10 @@ public struct SlotStripView: View {
                             }
                         }
                     }
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
                 }
                 .onChange(of: vm.activeSlotIndex) { _, newIdx in
-                    withAnimation(.easeOut(duration: 0.15)) {
+                    withAnimation(.easeOut(duration: 0.16)) {
                         proxy.scrollTo(newIdx, anchor: .center)
                     }
                 }
@@ -75,23 +70,20 @@ public struct SlotStripView: View {
                 renameText = vm.activeSlot.name
             } label: {
                 Image(systemName: "pencil")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(DrumXYTheme.textSecondary)
-                    .padding(6)
-                    .background(DrumXYTheme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DrumXYTheme.cornerSmall)
-                            .stroke(DrumXYTheme.hairline, lineWidth: 1)
-                    )
-                    .cornerRadius(DrumXYTheme.cornerSmall)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(DrumXYTheme.onSurfaceVariant)
+                    .frame(width: 28, height: 28)
+                    .background(DrumXYTheme.surfaceContainer)
+                    .clipShape(Circle())
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 10)
+            .padding(.trailing, 12)
+            .accessibilityLabel("Rename Active Slot")
         }
-        .background(DrumXYTheme.surfaceSubtle)
+        .background(DrumXYTheme.background)
         .overlay(
             Rectangle()
-                .fill(DrumXYTheme.hairline)
+                .fill(DrumXYTheme.outlineVariant)
                 .frame(height: 1),
             alignment: .bottom
         )
