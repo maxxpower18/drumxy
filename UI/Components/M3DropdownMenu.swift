@@ -43,6 +43,7 @@ public final class M3DropdownPresenter: ObservableObject {
     }
 
     public func dismiss() {
+        guard isPresented else { return }
         withAnimation(.easeOut(duration: 0.10)) {
             self.isPresented = false
         }

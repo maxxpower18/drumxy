@@ -571,9 +571,9 @@ public enum PatternGenerator {
                 let clampedVel = max(1, min(127, Int(vel.rounded())))
                 let mappedVel = cfg.mappedVelocity(from: clampedVel)
 
-                if addFlam && refSlot.flamsEnabled && part == .snare && finalBeat > originBeat + 0.03 {
+                if addFlam && refSlot.flamsEnabled && part == .snare && finalBeat > fillOriginBeat + 0.03 {
                     let flamOffset = (23.0 + humanizeRng.nextDouble() * 5.0) * tempoScale * beatsPerMs
-                    let graceBeat = max(originBeat, finalBeat - flamOffset)
+                    let graceBeat = max(fillOriginBeat, finalBeat - flamOffset)
                     out.append(DrumXYMIDIEvent(
                         beatPosition: graceBeat,
                         durationBeats: min(0.06, flamOffset),
