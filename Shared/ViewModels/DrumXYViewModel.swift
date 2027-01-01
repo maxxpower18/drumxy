@@ -211,6 +211,9 @@ public final class DrumXYViewModel: ObservableObject {
         s.macros = pat.defaultMacros
         s.variantSeed = 0
         s.variantCounter = 0
+        if !s.kickSnareLocked {
+            s.customKS.clearAll()
+        }
         patternBankTab = .genre
         activeSlot = s
     }
@@ -234,6 +237,9 @@ public final class DrumXYViewModel: ObservableObject {
         }
         s.variantSeed = 0
         s.variantCounter = 0
+        if !s.kickSnareLocked {
+            s.customKS.clearAll()
+        }
         activeSlot = s
     }
 
@@ -243,6 +249,9 @@ public final class DrumXYViewModel: ObservableObject {
         s.macros = pattern.defaultMacros
         s.variantSeed = 0
         s.variantCounter = 0
+        if !s.kickSnareLocked {
+            s.customKS.clearAll()
+        }
         activeSlot = s
     }
 
@@ -265,6 +274,9 @@ public final class DrumXYViewModel: ObservableObject {
         s.fillType = .auto
         s.crashPlacement = .auto
         s.flamsEnabled = true
+        s.customKS.clearAll()
+        s.kickSnareLocked = false
+        s.lockedKickSnareSourceName = nil
         activeSlot = s
     }
 

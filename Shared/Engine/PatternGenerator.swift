@@ -30,6 +30,60 @@ public struct SeededRNG {
         guard upperBound > 0 else { return 0 }
         return Int(nextUInt64() % UInt64(upperBound))
     }
+
+    /// Standard-normal Gaussian sample (clamped to [-2.6, 2.6]) for natural bell-curve humanization.
+    public mutating func nextGaussian() -> Double {
+        let u1 = max(1e-7, nextDouble())
+        let u2 = nextDouble()
+        let z = sqrt(-2.0 * log(u1)) * cos(2.0 * Double.pi * u2)
+        return max(-2.6, min(2.6, z))
+    }
+}
+
+/// Seamless multi-octave 1/f pink-noise timing & dynamics drift ("One Body, One Clock").
+/// Loops cleanly every 32 beats (8 bars) so loops never jump at the bar seam.
+private struct CorrelatedGrooveFlow {
+    // 4 channels: 0 = whole-kit body clock, 1 = kick limb, 2 = snare/tom limb, 3 = hi-hat/ride limb
+    // + 4 velocity flow channels (4..7)
+    private let tables: [[Double]] // 8 channels x (32 + 16 + 8 + 4 + 2 = 62 control points)
+
+    init(seed: UInt64) {
+        var chs: [[Double]] = []
+        chs.reserveCapacity(8)
+        for ch in 0..<8 {
+            var rng = SeededRNG(seed: seed ^ UInt64((ch + 1) &* 0x9E3779B1))
+            var pts: [Double] = []
+            pts.reserveCapacity(62)
+            for _ in 0..<62 {
+                pts.append(rng.nextGaussian())
+            }
+            chs.append(pts)
+        }
+        self.tables = chs
+    }
+
+    func sample(channel: Int, beat: Double) -> Double {
+        let pts = tables[channel & 7]
+        let periods: [Int] = [1, 2, 4, 8, 16]
+        var sum = 0.0
+        var power = 0.0
+        var base = 0
+        for period in periods {
+            let cells = 32 / period
+            let scaled = beat / Double(period)
+            let idx = Int(floor(scaled))
+            var frac = scaled - Double(idx)
+            frac = frac * frac * (3.0 - 2.0 * frac) // Smoothstep interpolation
+            let i0 = ((idx % cells) + cells) % cells
+            let i1 = (i0 + 1) % cells
+            let w = (period == 1) ? 0.55 : 1.0
+            let interp = pts[base + i0] + (pts[base + i1] - pts[base + i0]) * frac
+            sum += w * interp
+            power += w * w * 0.74
+            base += cells
+        }
+        return sum / sqrt(power)
+    }
 }
 
 public struct CompiledTimeline {
@@ -94,6 +148,9 @@ public enum PatternGenerator {
         let drummer = DrummerCatalog.drummer(id: slot.drummerId)
         let mutated = applyRegenerateVariant(pattern: pattern, slot: slot)
         let kitTable = IndexedKitTable(kitMap: kitMap, mutedGroups: slot.mutedGroups)
+        let grooveFlow = CorrelatedGrooveFlow(
+            seed: slot.variantSeed ^ UInt64(pattern.indexInGroup &* 97531) ^ UInt64(drummer.indexInGenre &* 31337) ^ 0xBEA75EED
+        )
 
         var gridLanes: [DrumPartGroup: [Int]] = [:]
         for group in DrumPartGroup.allCases {
@@ -140,6 +197,7 @@ public enum PatternGenerator {
                 drummer: drummer,
                 slot: slot,
                 kitTable: kitTable,
+                grooveFlow: grooveFlow,
                 tempo: tempo,
                 fillBeats: fillBeats,
                 fillComplexityOverride: nil,
@@ -197,6 +255,9 @@ public enum PatternGenerator {
             let drummer = DrummerCatalog.drummer(id: slot.drummerId)
             let mutated = applyRegenerateVariant(pattern: pattern, slot: slot)
             let kitTable = IndexedKitTable(kitMap: kitMap, mutedGroups: slot.mutedGroups)
+            let grooveFlow = CorrelatedGrooveFlow(
+                seed: slot.variantSeed ^ UInt64(blockIdx &* 7919) ^ UInt64(drummer.indexInGenre &* 31337) ^ 0x50116F10
+            )
 
             let nextBlock: SongBlock? = {
                 if blockIdx + 1 < song.blocks.count {
@@ -319,6 +380,7 @@ public enum PatternGenerator {
                     drummer: drummer,
                     slot: slot,
                     kitTable: kitTable,
+                    grooveFlow: grooveFlow,
                     tempo: tempo,
                     fillBeats: fillBeats,
                     fillComplexityOverride: fillComplexityOverride,
@@ -361,35 +423,24 @@ public enum PatternGenerator {
         guard totalBars >= 4 else {
             return PhraseContour(intensityBoost: 0.0, complexityBoost: 0.0, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
         }
+        // Subtle human breath arc: keeps the chosen groove faithful across all 8 bars while breathing naturally.
         if totalBars >= 8 {
             switch bar % 8 {
-            case 0: // Bar 1: Grounded opening statement
-                return PhraseContour(intensityBoost: 0.00, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 1: // Bar 2: Settled pocket breath
-                return PhraseContour(intensityBoost: -0.02, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 2: // Bar 3: Subtle pre-turnaround lift
-                return PhraseContour(intensityBoost: 0.025, complexityBoost: 0.035, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.36)
-            case 3: // Bar 4: Mid-phrase turnaround
-                return PhraseContour(intensityBoost: 0.04, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 4: // Bar 5: Subtle second-half lift (preserves closed/open hat character)
-                return PhraseContour(intensityBoost: 0.045, complexityBoost: 0.03, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 5: // Bar 6: Driving second-half groove
-                return PhraseContour(intensityBoost: 0.040, complexityBoost: 0.025, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 6: // Bar 7: Pre-climax lift into Bar 8
-                return PhraseContour(intensityBoost: 0.060, complexityBoost: 0.04, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.35)
-            default: // Bar 8: Full phrase resolution into Bar 8 fill
-                return PhraseContour(intensityBoost: 0.075, complexityBoost: 0.05, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 0: return PhraseContour(intensityBoost: 0.012, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 1: return PhraseContour(intensityBoost: -0.015, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 2: return PhraseContour(intensityBoost: -0.005, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.45)
+            case 3: return PhraseContour(intensityBoost: 0.010, complexityBoost: 0.01, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 4: return PhraseContour(intensityBoost: 0.008, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 5: return PhraseContour(intensityBoost: -0.010, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 6: return PhraseContour(intensityBoost: 0.016, complexityBoost: 0.01, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.40)
+            default: return PhraseContour(intensityBoost: 0.032, complexityBoost: 0.015, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             }
         } else {
             switch bar % 4 {
-            case 0: // Bar 1: Anchored home groove
-                return PhraseContour(intensityBoost: 0.00, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 1: // Bar 2: Relaxed pocket
-                return PhraseContour(intensityBoost: -0.02, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
-            case 2: // Bar 3: Subtle lift + open-hat pickup on beat 4-&
-                return PhraseContour(intensityBoost: 0.035, complexityBoost: 0.03, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.38)
-            default: // Bar 4: Phrase turnaround leading into fill
-                return PhraseContour(intensityBoost: 0.055, complexityBoost: 0.04, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 0: return PhraseContour(intensityBoost: 0.012, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 1: return PhraseContour(intensityBoost: -0.015, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
+            case 2: return PhraseContour(intensityBoost: 0.008, complexityBoost: 0.00, hatPickupLift: false, pickupOpenHatOnBeat4And: intensity > 0.45)
+            default: return PhraseContour(intensityBoost: 0.025, complexityBoost: 0.01, hatPickupLift: false, pickupOpenHatOnBeat4And: false)
             }
         }
     }
@@ -542,6 +593,7 @@ public enum PatternGenerator {
                                     drummer: DrummerProfile,
                                     slot: PatternSlotState,
                                     kitTable: IndexedKitTable,
+                                    grooveFlow: CorrelatedGrooveFlow,
                                     tempo: Double,
                                     fillBeats: Double,
                                     fillComplexityOverride: Double?,
@@ -580,6 +632,15 @@ public enum PatternGenerator {
         let fillStartStep: Int = (fillBeats > 0.05) ? max(0, 16 - Int((fillBeats * 4.0).rounded())) : 16
         let channel = kitTable.channel
         let beatsPerMs = (tempo / 60.0) / 1000.0
+        let tempoScale = max(0.70, min(1.30, sqrt(120.0 / max(40.0, tempo))))
+        let electronicScale = isElectronic ? 0.32 : 1.0
+
+        // Acoustic limb trackers for realistic consecutive-hit attenuation & anti-machine-gunning
+        var lastKickBeat = -9.0
+        var lastSnareBeat = -9.0
+        var lastHandBeat = -9.0
+        var lastVelocityByPart = Array(repeating: -1, count: DrumPartID.allCases.count)
+        var crashFiredOnBarDownbeat = false
 
         // Record fill / silent-stop zone indices for Sequencer visual highlight
         if recordToGrid && fillStartStep < 16 {
@@ -591,6 +652,7 @@ public enum PatternGenerator {
         func appendHit(part: DrumPartID,
                        stepInBar: Double,
                        rawVelocity: Int,
+                       isGhostTap: Bool = false,
                        durationBeats: Double = 0.14,
                        applySwing: Bool = true,
                        addFlamGrace: Bool = false,
@@ -610,24 +672,98 @@ public enum PatternGenerator {
                 }
             }
 
-            var vel = Double(rawVelocity)
+            let absBeat = barOriginBeat + beatOffset
+            let limb: Int = {
+                switch part {
+                case .kick: return 1
+                case .snare, .tomHigh, .tomMid, .tomLow: return 2
+                default: return 3
+                }
+            }()
+
+            // 1. Acoustic velocity physics (asymmetric Y compression + tanh soft ceiling + rapid-stroke fatigue + 1/f flow)
+            var normVel = max(0.08, min(1.18, Double(rawVelocity) / 127.0))
+
+            // Consecutive stroke physics per limb
+            if part == .kick {
+                let gapSec = (absBeat - lastKickBeat) * (60.0 / max(40.0, tempo))
+                if gapSec > 0.005 && gapSec < 0.115 { normVel *= 0.93 } // Real foot rebound fatigue on fast doubles
+                if abs(stepInBar) < 0.05 { normVel *= 1.03 }            // Grounded downbeat kick
+                lastKickBeat = absBeat
+            } else if part == .snare {
+                let gapSec = (absBeat - lastSnareBeat) * (60.0 / max(40.0, tempo))
+                if isGhostTap && (absBeat - lastSnareBeat) < 0.28 { normVel *= 0.88 } // Ghost rebound after backbeat
+                else if !isGhostTap && gapSec > 0.005 && gapSec < 0.13 { normVel *= 0.93 }
+                if !isGhostTap && stepInBar >= 11.5 && stepInBar <= 12.5 { normVel *= 1.018 } // Beat 4 sits subtly above Beat 2
+                lastSnareBeat = absBeat
+            } else if part == .hatClosed || part == .hatOpen || part == .ride {
+                if (absBeat - lastHandBeat) > 0.01 && (absBeat - lastHandBeat) < 0.27 { normVel *= 0.95 }
+                lastHandBeat = absBeat
+            }
+
+            // Asymmetric XY Intensity scaling: quiet playing pulls accents down more than ghosts; loud lifts cleanly with soft tanh ceiling
+            let weight = max(0.0, min(1.0, (normVel - 0.26) / 0.62))
+            if y <= 0.62 {
+                let lowScale = 0.74 - 0.30 * weight
+                normVel *= lowScale + (1.0 - lowScale) * pow(y / 0.62, 0.92)
+            } else {
+                let hiScale = isGhostTap ? 1.07 : (1.24 - 0.09 * weight)
+                normVel *= 1.0 + (hiScale - 1.0) * ((y - 0.62) / 0.38)
+            }
+
+            // Correlated 1/f flow + Gaussian micro-velocity variance
+            let gv = humanizeRng.nextGaussian()
             if humanizeAmt > 0.001 {
-                let electronicScale = isElectronic ? 0.30 : 1.0
-                let msJitter = (drummer.traits.timingBiasMs * 0.6 + humanizeRng.nextSigned() * 11.0 * electronicScale) * humanizeAmt
-                beatOffset += msJitter * beatsPerMs
-                vel += humanizeRng.nextSigned() * 10.0 * humanizeAmt * electronicScale
+                let spread = isGhostTap ? 0.095 : 0.036
+                let flowV = 0.024 * grooveFlow.sample(channel: 4, beat: absBeat)
+                    + 0.018 * grooveFlow.sample(channel: 4 + limb, beat: absBeat)
+                normVel *= 1.0 + humanizeAmt * electronicScale * (spread * gv + flowV)
+            }
+
+            // Soft tanh ceiling above 0.84 preserves dynamic headroom instead of clipping flat at 127
+            if normVel > 0.84 {
+                normVel = 0.84 + 0.155 * tanh((normVel - 0.84) / 0.21)
+            }
+
+            var clampedRawVel = max(1, min(127, Int((max(0.05, min(1.0, normVel)) * 127.0).rounded())))
+
+            // Anti-machine-gun: avoid identical consecutive velocities on acoustic voices
+            let pIdx = Int(part.partIndex)
+            if humanizeAmt > 0.05 && !isElectronic && clampedRawVel == lastVelocityByPart[pIdx] && clampedRawVel > 4 {
+                clampedRawVel += (gv >= 0 && clampedRawVel < 126) ? 1 : -1
+            }
+            lastVelocityByPart[pIdx] = clampedRawVel
+
+            // 2. Correlated "One Body, One Clock" timing drift + per-limb pocket seating
+            if humanizeAmt > 0.001 {
+                let gt = humanizeRng.nextGaussian()
+                // Subtle natural per-limb pocket seating (kick anchors, snare sits a hair laid-back on acoustic kits)
+                let limbPocketMs: Double = {
+                    if isElectronic { return 0.0 }
+                    switch part {
+                    case .kick: return drummer.traits.timingBiasMs * 0.25
+                    case .snare: return drummer.traits.timingBiasMs * 0.85 + (isGhostTap ? 1.8 : 0.0)
+                    default: return drummer.traits.timingBiasMs * 0.45
+                    }
+                }()
+                let looseMs = (4.8 * humanizeAmt) * electronicScale * tempoScale
+                let bodyDrift = grooveFlow.sample(channel: 0, beat: absBeat)
+                let limbDrift = grooveFlow.sample(channel: limb, beat: absBeat)
+                let msShift = limbPocketMs * (0.45 + 0.55 * humanizeAmt) * tempoScale
+                    + looseMs * (0.85 * bodyDrift + 0.26 * limbDrift + 0.32 * gt)
+                let clampedMs = max(-34.0, min(34.0, msShift))
+                beatOffset += clampedMs * beatsPerMs
             }
 
             let upperBeat = max(0.0, maxTimelineBeat - 0.002)
             let finalBeat = min(upperBeat, max(0.0, barOriginBeat + beatOffset))
-            let clampedRawVel = max(1, min(127, Int(vel.rounded())))
             let mappedVel = cfg.mappedVelocity(from: clampedRawVel)
 
             // Optional true 22-28ms acoustic snare flam grace note right before main hit!
             if addFlamGrace && slot.flamsEnabled && part == .snare && finalBeat > 0.03 {
-                let flamOffsetBeats = (22.0 + humanizeRng.nextDouble() * 6.0) * beatsPerMs
+                let flamOffsetBeats = (23.0 + humanizeRng.nextDouble() * 5.0) * tempoScale * beatsPerMs
                 let graceBeat = max(0.0, finalBeat - flamOffsetBeats)
-                let graceVel = cfg.mappedVelocity(from: max(18, Int(Double(clampedRawVel) * 0.44)))
+                let graceVel = cfg.mappedVelocity(from: max(18, Int(Double(clampedRawVel) * 0.42)))
                 out.append(DrumXYMIDIEvent(
                     beatPosition: graceBeat,
                     durationBeats: min(0.06, flamOffsetBeats),
@@ -656,7 +792,14 @@ public enum PatternGenerator {
             }
         }
 
-        let velScale = 0.58 + y * 0.52
+        // Base neutral scale (intensity is now shaped musically inside appendHit via asymmetric Y + tanh)
+        let velScale = 1.0 + intensityBoost * 0.85
+
+        // Detect two-handed fast 16th-note hi-hat playing (>= 98 BPM) so right hand naturally lifts off hat on loud backbeat
+        let isTwoHandedSixteenthHats = !isElectronic
+            && tempo >= 98.0
+            && (slot.handRate == .sixteenth || (slot.handRate == .auto && (mutated.hatMode == .sixteenth || mutated.hatMode == .sixteenthPush)))
+            && (slot.leadHand == .auto || slot.leadHand == .hatClosed || slot.leadHand == .hatOpen)
 
         // 1. Main groove steps (up to fillStartStep)
         for stepInBar in 0..<fillStartStep {
@@ -733,43 +876,66 @@ public enum PatternGenerator {
                 appendHit(part: .snare,
                           stepInBar: Double(stepInBar),
                           rawVelocity: Int(Double(baseVel) * velScale),
+                          isGhostTap: snareLevel == 1,
                           addFlamGrace: shouldFlam,
                           recordStepIndex: stepInBar)
             }
 
-            // --- LEAD HAND (HATS / RIDE / LOW TOM OVERRIDE) WITH R/L VELOCITY CONTOUR ---
-            let isPhraseOpenBark = phrasePickupStep14
-                && stepInBar == 14
-                && slot.leadHand == .auto
-                && !isElectronic
-                && (mutated.hatMode == .eighth || mutated.hatMode == .eighthAccent || mutated.hatMode == .sixteenth)
-
-            let effectiveLead: LeadHandOverride = {
-                if slot.leadHand != .auto { return slot.leadHand }
-                if isPhraseOpenBark { return .hatOpen }
-                if crescendoHatLift && mutated.hatMode != .rideEighth && mutated.hatMode != .rideBellDrive && mutated.hatMode != .floorTomDrive && (stepInBar % 4 == 2) {
-                    return .hatOpen
-                }
-                return .auto
-            }()
-
-            synthesizeLeadHandStep(
+            // --- CRASH (Evaluate before lead hand so crashing hand naturally skips immediate step-1 hat!) ---
+            let crashHit = shouldFireCrash(
                 stepInBar: stepInBar,
-                hatMode: mutated.hatMode,
-                hatMask: mutated.hatAccentMask[mappedStep ?? fallbackPatStep],
-                leadHand: effectiveLead,
-                handRate: slot.handRate,
-                timeFeel: slot.timeFeel,
-                x: x,
+                barIndex: barIndex,
+                patCrashLevel: mutated.crashSteps[mappedStep ?? fallbackPatStep],
+                placement: slot.crashPlacement,
                 y: y,
-                velScale: velScale,
-                isElectronic: isElectronic,
-                drummer: drummer,
-                rng: &cymbalRng,
-                emit: { part, stepPos, rawVel, dur in
-                    appendHit(part: part, stepInBar: stepPos, rawVelocity: rawVel, durationBeats: dur, recordStepIndex: stepInBar)
-                }
+                forceDownbeatCrash: forceDownbeatCrash,
+                suppressDownbeatCrash: suppressDownbeatCrash
             )
+            if crashHit {
+                if stepInBar == 0 { crashFiredOnBarDownbeat = true }
+                let crashVel = Int(Double(forceDownbeatCrash ? 116 : 104) * velScale)
+                appendHit(part: .crash, stepInBar: Double(stepInBar), rawVelocity: crashVel, durationBeats: 0.5, recordStepIndex: stepInBar)
+            }
+
+            // --- LEAD HAND (HATS / RIDE / LOW TOM OVERRIDE) WITH PHYSICAL 2-HAND & CRASH-RECOVERY RULES ---
+            let skipHatForTwoHandBackbeat = isTwoHandedSixteenthHats && (snareLevel >= 2)
+            let skipHatForCrashRecovery = !isElectronic && crashFiredOnBarDownbeat && (stepInBar == 1)
+            let skipHatOnCrashDownbeat = !isElectronic && crashHit && (stepInBar == 0) && slot.leadHand == .auto
+
+            if !skipHatForTwoHandBackbeat && !skipHatForCrashRecovery && !skipHatOnCrashDownbeat {
+                let isPhraseOpenBark = phrasePickupStep14
+                    && stepInBar == 14
+                    && slot.leadHand == .auto
+                    && !isElectronic
+                    && (mutated.hatMode == .eighth || mutated.hatMode == .eighthAccent || mutated.hatMode == .sixteenth)
+
+                let effectiveLead: LeadHandOverride = {
+                    if slot.leadHand != .auto { return slot.leadHand }
+                    if isPhraseOpenBark { return .hatOpen }
+                    if crescendoHatLift && mutated.hatMode != .rideEighth && mutated.hatMode != .rideBellDrive && mutated.hatMode != .floorTomDrive && (stepInBar % 4 == 2) {
+                        return .hatOpen
+                    }
+                    return .auto
+                }()
+
+                synthesizeLeadHandStep(
+                    stepInBar: stepInBar,
+                    hatMode: mutated.hatMode,
+                    hatMask: mutated.hatAccentMask[mappedStep ?? fallbackPatStep],
+                    leadHand: effectiveLead,
+                    handRate: slot.handRate,
+                    timeFeel: slot.timeFeel,
+                    x: x,
+                    y: y,
+                    velScale: velScale,
+                    isElectronic: isElectronic,
+                    drummer: drummer,
+                    rng: &cymbalRng,
+                    emit: { part, stepPos, rawVel, dur in
+                        appendHit(part: part, stepInBar: stepPos, rawVelocity: rawVel, durationBeats: dur, recordStepIndex: stepInBar)
+                    }
+                )
+            }
 
             // --- BASE KIT TOMS (High Tom, Mid Tom, Low Tom) ---
             if let patStep = mappedStep {
@@ -788,21 +954,6 @@ public enum PatternGenerator {
                     let v = (tfLvl == 3 ? 112 : (tfLvl == 2 ? 88 : 66))
                     appendHit(part: .tomLow, stepInBar: Double(stepInBar), rawVelocity: Int(Double(v) * velScale), recordStepIndex: stepInBar)
                 }
-            }
-
-            // --- CRASH (Respects CrashPlacementMode + Song Mode forced chorus entry) ---
-            let crashHit = shouldFireCrash(
-                stepInBar: stepInBar,
-                barIndex: barIndex,
-                patCrashLevel: mutated.crashSteps[mappedStep ?? fallbackPatStep],
-                placement: slot.crashPlacement,
-                y: y,
-                forceDownbeatCrash: forceDownbeatCrash,
-                suppressDownbeatCrash: suppressDownbeatCrash
-            )
-            if crashHit {
-                let crashVel = Int(Double(forceDownbeatCrash ? 116 : 104) * velScale)
-                appendHit(part: .crash, stepInBar: Double(stepInBar), rawVelocity: crashVel, durationBeats: 0.5, recordStepIndex: stepInBar)
             }
 
             // --- 5 FREE CUSTOM SLOTS (Conga, Tambourine, Cowbell, Clap, Shaker, etc.) ---

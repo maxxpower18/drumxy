@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Material 3 Dark tactile 2D XY Pad (Simple <-> Complex horizontally, Soft <-> Loud vertically)
-/// with clean cardinal edge-center labels, subtle tonal grid, and double-tap reset.
+/// Solid matte Material 3 Dark 2D XY Pad (Simple <-> Complex horizontally, Soft <-> Loud vertically).
+/// Styled directly after Material 3 Dark Time Picker surfaces: opaque #2B2930 dial canvas,
+/// crisp #49454F guides, solid #D0BCFF puck with #381E72 center, zero glass or leftover rings.
 public struct XYPadView: View {
     @Binding public var xValue: Double
     @Binding public var yValue: Double
@@ -29,10 +30,10 @@ public struct XYPadView: View {
             let py = CGFloat(1.0 - yValue) * h
 
             ZStack {
-                // Deep obsidian pad surface inside tonal container
-                DrumXYTheme.surfaceBar
+                // Solid matte Material 3 Dark surfaceContainerHigh (#2B2930)
+                DrumXYTheme.surfaceContainerHigh
 
-                // Subtle architectural 4x4 grid, active crosshair & default target ring
+                // Clean architectural 4x4 matte grid & active coordinate guides
                 Canvas { ctx, size in
                     let cols = 4
                     let rows = 4
@@ -41,7 +42,7 @@ public struct XYPadView: View {
                         var p = Path()
                         p.move(to: CGPoint(x: gx, y: 0))
                         p.addLine(to: CGPoint(x: gx, y: size.height))
-                        let color = (i == 2) ? DrumXYTheme.outlineVariant : DrumXYTheme.outlineVariant.opacity(0.45)
+                        let color = (i == 2) ? DrumXYTheme.outlineVariant : DrumXYTheme.surfaceContainerHighest
                         ctx.stroke(p, with: .color(color), lineWidth: 1)
                     }
                     for j in 1..<rows {
@@ -49,7 +50,7 @@ public struct XYPadView: View {
                         var p = Path()
                         p.move(to: CGPoint(x: 0, y: gy))
                         p.addLine(to: CGPoint(x: size.width, y: gy))
-                        let color = (j == 2) ? DrumXYTheme.outlineVariant : DrumXYTheme.outlineVariant.opacity(0.45)
+                        let color = (j == 2) ? DrumXYTheme.outlineVariant : DrumXYTheme.surfaceContainerHighest
                         ctx.stroke(p, with: .color(color), lineWidth: 1)
                     }
 
@@ -57,48 +58,48 @@ public struct XYPadView: View {
                     var vx = Path()
                     vx.move(to: CGPoint(x: px, y: 0))
                     vx.addLine(to: CGPoint(x: px, y: size.height))
-                    ctx.stroke(vx, with: .color(DrumXYTheme.primary.opacity(0.28)), lineWidth: 1)
+                    ctx.stroke(vx, with: .color(DrumXYTheme.primary.opacity(0.42)), lineWidth: 1.2)
 
                     var hy = Path()
                     hy.move(to: CGPoint(x: 0, y: py))
                     hy.addLine(to: CGPoint(x: size.width, y: py))
-                    ctx.stroke(hy, with: .color(DrumXYTheme.primary.opacity(0.28)), lineWidth: 1)
+                    ctx.stroke(hy, with: .color(DrumXYTheme.primary.opacity(0.42)), lineWidth: 1.2)
                 }
 
-                // Clean sentence-case cardinal axis labels (no boxy pills)
+                // Clean cardinal axis labels
                 VStack {
                     Text("Loud")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .padding(.top, 8)
                     Spacer()
                     Text("Soft")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .padding(.bottom, 8)
                 }
                 .allowsHitTesting(false)
 
                 HStack {
                     Text("Simple")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .padding(.leading, 10)
                     Spacer()
                     Text("Complex")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(DrumXYTheme.onSurfaceMuted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .padding(.trailing, 10)
                 }
                 .allowsHitTesting(false)
 
-                // Quiet tabular numeric coordinates in top-right corner
+                // Tabular coordinate readout
                 VStack {
                     HStack {
                         Spacer()
                         Text("\(Int((xValue * 100).rounded())) · \(Int((yValue * 100).rounded()))")
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundColor(DrumXYTheme.primary.opacity(0.85))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundColor(DrumXYTheme.primary)
                             .padding(.top, 8)
                             .padding(.trailing, 10)
                     }
@@ -106,19 +107,19 @@ public struct XYPadView: View {
                 }
                 .allowsHitTesting(false)
 
-                // Tactile Material 3 primary lavender puck
+                // Solid Material 3 Primary Puck (zero glass glow)
                 ZStack {
                     Circle()
-                        .fill(DrumXYTheme.primaryContainer.opacity(0.55))
-                        .frame(width: 28, height: 28)
+                        .fill(DrumXYTheme.primaryContainer)
+                        .frame(width: 30, height: 30)
                     Circle()
                         .fill(DrumXYTheme.primary)
-                        .frame(width: 14, height: 14)
+                        .frame(width: 16, height: 16)
                     Circle()
                         .fill(DrumXYTheme.onPrimary)
-                        .frame(width: 4, height: 4)
+                        .frame(width: 5, height: 5)
                 }
-                .position(x: max(14, min(w - 14, px)), y: max(14, min(h - 14, py)))
+                .position(x: max(15, min(w - 15, px)), y: max(15, min(h - 15, py)))
                 .allowsHitTesting(false)
             }
             .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusMedium))

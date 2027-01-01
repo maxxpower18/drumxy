@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Material 3 Dark precision rotary knob: vertical drag, clean lavender value arc,
-/// tonal matte dial cap, tabular numeric readout, and double-tap reset (Requirements 2 & 11).
+/// Solid matte Material 3 Dark rotary knob: vertical drag, clean lavender value arc,
+/// opaque surfaceContainerHigh dial face, tabular numeric readout, and double-tap reset.
 public struct RotaryKnobView: View {
     public let title: String
     @Binding public var value: Double
@@ -33,37 +33,37 @@ public struct RotaryKnobView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             ZStack {
                 // Background track arc (270 deg)
                 Circle()
                     .trim(from: 0.125, to: 0.875)
-                    .stroke(DrumXYTheme.surfaceContainerHighest, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .stroke(DrumXYTheme.surfaceContainerHighest, style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
                     .rotationEffect(.degrees(90))
 
-                // Subtle pattern default marker tick
+                // Pattern default marker tick
                 Circle()
                     .trim(from: max(0.125, 0.125 + defaultValue * 0.75 - 0.008),
                           to: min(0.875, 0.125 + defaultValue * 0.75 + 0.008))
-                    .stroke(DrumXYTheme.onSurfaceMuted, style: StrokeStyle(lineWidth: 5.5, lineCap: .butt))
+                    .stroke(DrumXYTheme.onSurfaceMuted, style: StrokeStyle(lineWidth: 6.0, lineCap: .butt))
                     .rotationEffect(.degrees(90))
 
                 // Active value arc
                 Circle()
                     .trim(from: 0.125, to: 0.125 + max(0.006, value) * 0.75)
                     .stroke(isAtDefault ? DrumXYTheme.accentViolet : DrumXYTheme.primary,
-                            style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                            style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
                     .rotationEffect(.degrees(90))
 
-                // Matte tonal dial cap (no border ring)
+                // Solid matte dial face (#2B2930)
                 Circle()
                     .fill(DrumXYTheme.surfaceContainerHigh)
                     .padding(8)
 
                 // Clean indicator notch
-                RoundedRectangle(cornerRadius: 1)
+                RoundedRectangle(cornerRadius: 1.2)
                     .fill(DrumXYTheme.onSurface)
-                    .frame(width: 2, height: 10)
+                    .frame(width: 2.2, height: 10)
                     .offset(y: -12)
                     .rotationEffect(.degrees(-135 + value * 270))
             }
@@ -89,16 +89,16 @@ public struct RotaryKnobView: View {
 
             VStack(spacing: 1) {
                 Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(DrumXYTheme.onSurface)
                     .lineLimit(1)
 
                 Text(formattedValue)
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundColor(isAtDefault ? DrumXYTheme.onSurfaceMuted : DrumXYTheme.primary)
+                    .foregroundColor(isAtDefault ? DrumXYTheme.onSurfaceVariant : DrumXYTheme.primary)
             }
         }
-        .frame(minWidth: 64)
+        .frame(minWidth: 62)
         .accessibilityLabel("\(title) \(formattedValue)")
     }
 }

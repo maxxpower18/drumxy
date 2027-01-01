@@ -96,13 +96,13 @@ public final class MIDIDragContainerView: UIView, UIDragInteractionDelegate {
         guard lastAccent != accent else { return }
         lastAccent = accent
         if accent {
-            // Material 3 Filled Primary (#D0BCFF) + onPrimary (#22005D)
+            // Material 3 Filled Primary (#D0BCFF) + onPrimary (#381E72)
             backgroundColor = UIColor(red: 0.816, green: 0.737, blue: 1.000, alpha: 1.0)
-            titleLabel.textColor = UIColor(red: 0.133, green: 0.000, blue: 0.365, alpha: 1.0)
-            gripImageView.tintColor = UIColor(red: 0.133, green: 0.000, blue: 0.365, alpha: 1.0)
+            titleLabel.textColor = UIColor(red: 0.220, green: 0.118, blue: 0.447, alpha: 1.0)
+            gripImageView.tintColor = UIColor(red: 0.220, green: 0.118, blue: 0.447, alpha: 1.0)
         } else {
-            // Material 3 Secondary Tonal Container (#332D41) + onSecondaryContainer (#E8DEF8)
-            backgroundColor = UIColor(red: 0.200, green: 0.176, blue: 0.255, alpha: 1.0)
+            // Material 3 Secondary Tonal Container (#4A4458) + onSecondaryContainer (#E8DEF8)
+            backgroundColor = UIColor(red: 0.290, green: 0.267, blue: 0.345, alpha: 1.0)
             titleLabel.textColor = UIColor(red: 0.910, green: 0.871, blue: 0.973, alpha: 1.0)
             gripImageView.tintColor = UIColor(red: 0.816, green: 0.737, blue: 1.000, alpha: 1.0)
         }

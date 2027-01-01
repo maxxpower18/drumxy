@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// Main Session Drummer console (Requirements 1, 2, 3, 5, 6, 11 + v1.5.0 Lock K/S Hybridizer).
-/// Redesigned in Material 3 Dark + Purple: tonal surface elevation, sentence-case SF Pro typography,
-/// compact dropdown groove chips, zero duplicate mini-grid clutter, and full quick-access pattern strips.
+/// Material 3 Expressive Dark Dashboard for DrumXY.
+/// 3-column scannable layout on iPad landscape:
+/// - Left: All 13 Genres in a crisp 2-column grid + 3 Drummers with acoustic trait chips
+/// - Center: All 15 Patterns in a 3x5 visual tile grid (with rhythm silhouettes) + Groove & Fill + Kit Parts
+/// - Right: XY Performance Station + Regenerate / Lock K/S / Reset + 5 Rotary Macros
+/// 100% solid opaque Material 3 surfaces (zero glass, zero glow, zero horizontal scrolling).
 public struct DrummerView: View {
     @ObservedObject public var vm: DrumXYViewModel
     public let availableWidth: CGFloat
@@ -12,43 +15,65 @@ public struct DrummerView: View {
         self.availableWidth = availableWidth
     }
 
-    private var isWide: Bool { availableWidth >= 700 }
+    private var isDashboardWide: Bool { availableWidth >= 820 }
+    private var isMediumWide: Bool { availableWidth >= 640 }
 
     public var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 12) {
-                // Quick-access 13-Genre Filter Chip Strip
-                genreStrip
-
-                if isWide {
+            Group {
+                if isDashboardWide {
                     HStack(alignment: .top, spacing: 12) {
-                        // Left Column: 3 Drummers + Quick-access 15 Genre / 15 Drummer Patterns
+                        // Column 1: Genre Grid + 3 Drummers
                         VStack(spacing: 12) {
-                            drummerSelectorPanel
-                            patternBrowserPanel
+                            genreGridCard
+                            drummerSelectorCard
                         }
-                        .frame(width: min(328, availableWidth * 0.35))
+                        .frame(width: min(268, max(224, availableWidth * 0.255)))
 
-                        // Right Column: XY Performance + Macros + Compact Groove Chips + Kit Parts
+                        // Column 2: 15-Pattern Visual Grid + Groove Controls + Kit Parts
                         VStack(spacing: 12) {
-                            HStack(alignment: .top, spacing: 12) {
-                                xyAndActionsPanel
-                                    .frame(maxWidth: .infinity)
-                                macrosPanel
-                                    .frame(width: min(300, availableWidth * 0.32))
-                            }
-                            grooveAndFillPanel
-                            partMuteStripPanel
+                            patternGridCard
+                            grooveAndFillCard
+                            partMuteCard
                         }
+                        .frame(maxWidth: .infinity)
+
+                        // Column 3: XY Performance Pad + Actions + 5 Macros
+                        VStack(spacing: 12) {
+                            xyAndActionsCard
+                            macrosCard
+                        }
+                        .frame(width: min(312, max(268, availableWidth * 0.305)))
+                    }
+                } else if isMediumWide {
+                    // Two-column responsive dashboard
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(spacing: 12) {
+                            genreGridCard
+                            drummerSelectorCard
+                            patternGridCard
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        VStack(spacing: 12) {
+                            xyAndActionsCard
+                            macrosCard
+                            grooveAndFillCard
+                            partMuteCard
+                        }
+                        .frame(width: min(320, availableWidth * 0.46))
                     }
                 } else {
-                    // Compact / Resized AUv3 Window Stack
-                    drummerSelectorPanel
-                    xyAndActionsPanel
-                    macrosPanel
-                    grooveAndFillPanel
-                    partMuteStripPanel
-                    patternBrowserPanel
+                    // Compact / narrow AUv3 stack
+                    VStack(spacing: 12) {
+                        genreGridCard
+                        drummerSelectorCard
+                        xyAndActionsCard
+                        macrosCard
+                        patternGridCard
+                        grooveAndFillCard
+                        partMuteCard
+                    }
                 }
             }
             .padding(12)
@@ -56,99 +81,151 @@ public struct DrummerView: View {
         .background(DrumXYTheme.background)
     }
 
-    // MARK: - 13 Genres Quick-Access Filter Chip Strip
-    private var genreStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+    // MARK: - Column 1A: All 13 Genres in a Scannable 2-Column Grid (Zero Horizontal Scroll!)
+    private var genreGridCard: some View {
+        let cols = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderLabel("Genre", trailing: "\(DrumGenre.allCases.count) styles")
+
+            LazyVGrid(columns: cols, spacing: 6) {
                 ForEach(DrumGenre.allCases) { genre in
                     let selected = (vm.activeSlot.genre == genre)
                     Button {
                         vm.selectGenre(genre)
                     } label: {
                         HStack(spacing: 5) {
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(DrumXYTheme.primary)
-                            }
                             Text(genre.rawValue)
                                 .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                .foregroundColor(selected ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(selected ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainer)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    // MARK: - 3 Drummers Per Genre
-    private var drummerSelectorPanel: some View {
-        let drummers = vm.activeSlot.genre.drummers
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderLabel("Drummer", trailing: vm.activeSlot.genre.rawValue)
-
-            HStack(spacing: 8) {
-                ForEach(drummers) { drummer in
-                    let selected = (vm.activeSlot.drummerId == drummer.id)
-                    Button {
-                        vm.selectDrummer(drummer)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(drummer.name)
-                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(selected ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurface)
                                 .lineLimit(1)
-                            Text(drummer.roleTitle)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundColor(selected ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
-                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Spacer(minLength: 0)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(DrumXYTheme.primary)
+                            }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 9)
-                        .background(selected ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainer)
-                        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusMedium))
+                        .frame(height: 32)
+                        .background(selected ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+                        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusSmall))
                     }
                     .buttonStyle(.plain)
                 }
             }
-
-            Text(vm.currentDrummer.bio)
-                .font(.system(size: 11.5))
-                .foregroundColor(DrumXYTheme.onSurfaceVariant)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .background(DrumXYTheme.surfaceContainerLow)
         .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
     }
 
-    // MARK: - Quick-Access 15 Genre Patterns + 15 Drummer-Unique Patterns Browser
-    private var patternBrowserPanel: some View {
-        let patterns = (vm.patternBankTab == .genre) ? vm.availableGenrePatterns : vm.availableDrummerPatterns
+    // MARK: - Column 1B: 3 Drummers with Acoustic Personality Trait Chips
+    private var drummerSelectorCard: some View {
+        let drummers = vm.activeSlot.genre.drummers
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                SectionHeaderLabel("Patterns", trailing: vm.activeSlot.kickSnareLocked ? "Hybridizing over locked K/S" : nil)
+            SectionHeaderLabel("Drummer", trailing: vm.activeSlot.genre.rawValue)
+
+            VStack(spacing: 7) {
+                ForEach(drummers) { drummer in
+                    let selected = (vm.activeSlot.drummerId == drummer.id)
+                    let traits = drummerTraitTags(drummer)
+                    Button {
+                        vm.selectDrummer(drummer)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text(drummer.name)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(selected ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurface)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(drummer.roleTitle)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(selected ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
+                                    .lineLimit(1)
+                            }
+
+                            if selected {
+                                Text(drummer.bio)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(DrumXYTheme.onPrimaryContainer.opacity(0.85))
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            HStack(spacing: 5) {
+                                ForEach(traits, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(selected ? DrumXYTheme.onPrimary : DrumXYTheme.onSurfaceVariant)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(selected ? DrumXYTheme.primary : DrumXYTheme.surfaceContainerHighest)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(11)
+                        .background(selected ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+                        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusMedium))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .background(DrumXYTheme.surfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
+    }
+
+    private func drummerTraitTags(_ drummer: DrummerProfile) -> [String] {
+        var tags: [String] = []
+        let t = drummer.traits
+        if drummer.genre.isElectronicLeaning {
+            tags.append("Tight Grid")
+        } else if t.timingBiasMs > 2.0 {
+            tags.append("Laid Back")
+        } else if t.timingBiasMs < -1.5 {
+            tags.append("Pushed")
+        } else {
+            tags.append("Pocket")
+        }
+        if t.ghostAffinity > 0.55 { tags.append("Ghost Notes") }
+        else if t.doubleKickAffinity > 0.55 { tags.append("Busy Feet") }
+        if t.hatOpenness > 0.55 { tags.append("Open Hats") }
+        else if t.ridePreference > 0.55 { tags.append("Ride Lead") }
+        return Array(tags.prefix(3))
+    }
+
+    // MARK: - Column 2A: All 15 Patterns in a 3x5 Visual Dashboard Tile Grid (No Scrolling!)
+    private var patternGridCard: some View {
+        let patterns = (vm.patternBankTab == .genre) ? vm.availableGenrePatterns : vm.availableDrummerPatterns
+        let cols = [
+            GridItem(.flexible(), spacing: 7),
+            GridItem(.flexible(), spacing: 7),
+            GridItem(.flexible(), spacing: 7)
+        ]
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                SectionHeaderLabel("Patterns", trailing: vm.activeSlot.kickSnareLocked ? "K/S Locked" : nil)
             }
 
-            // Material 3 Pill Segmented Switcher
+            // Bold Material 3 Expressive Segmented Control (Genre 15 | Drummer 15)
             HStack(spacing: 3) {
                 ForEach(PatternBankTab.allCases) { tab in
                     let active = (vm.patternBankTab == tab)
                     Button {
                         vm.patternBankTab = tab
                     } label: {
-                        Text(tab.rawValue)
-                            .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                        Text(tab == .genre ? "\(vm.activeSlot.genre.rawValue) (15)" : "\(vm.currentDrummer.name) (15)")
+                            .font(.system(size: 12, weight: active ? .semibold : .medium))
                             .foregroundColor(active ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 28)
+                            .frame(height: 32)
                             .background(active ? DrumXYTheme.primaryContainer : Color.clear)
                             .clipShape(Capsule())
                     }
@@ -156,57 +233,246 @@ public struct DrummerView: View {
                 }
             }
             .padding(3)
-            .background(DrumXYTheme.surfaceContainer)
+            .background(DrumXYTheme.surfaceContainerHigh)
             .clipShape(Capsule())
 
-            // Clean borderless list inside tonal surface
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 2) {
-                    ForEach(patterns) { pat in
-                        let selected = (vm.activeSlot.patternId == pat.id)
-                        Button {
-                            vm.selectPattern(pat)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Text(String(format: "%02d", pat.indexInGroup + 1))
-                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                    .foregroundColor(selected ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
-                                    .frame(width: 20, alignment: .leading)
-
+            // 3x5 Visual Pattern Tiles (every pattern shows its name + live groove silhouette!)
+            LazyVGrid(columns: cols, spacing: 7) {
+                ForEach(patterns) { pat in
+                    let selected = (vm.activeSlot.patternId == pat.id)
+                    Button {
+                        vm.selectPattern(pat)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 4) {
                                 Text(pat.name)
-                                    .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
-                                    .foregroundColor(selected ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurface)
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                                    .foregroundColor(selected ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurface)
                                     .lineLimit(1)
-
-                                Spacer()
-
-                                Text(pat.feelTag)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(selected ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
-                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
+                                Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(selected ? DrumXYTheme.secondaryContainer : Color.clear)
-                            .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusSmall))
+
+                            // Mini 16-step groove silhouette (Snare top row, Kick bottom row)
+                            PatternSilhouetteBar(pattern: pat, selected: selected)
+                                .frame(height: 11)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(selected ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+                        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusSmall))
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            .frame(height: isWide ? 316 : 210)
         }
         .padding(14)
         .background(DrumXYTheme.surfaceContainerLow)
         .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
     }
 
-    // MARK: - XY Performance Pad + Regenerate / Lock K/S Hybridizer / Reset
-    private var xyAndActionsPanel: some View {
+    // MARK: - Column 2B: Groove & Fill Instant 1-Tap Material 3 Dropdown Grid
+    private var grooveAndFillCard: some View {
+        let s = vm.activeSlot
+        let cols = [
+            GridItem(.flexible(), spacing: 7),
+            GridItem(.flexible(), spacing: 7),
+            GridItem(.flexible(), spacing: 7)
+        ]
+
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderLabel("Groove & Fill")
+
+            LazyVGrid(columns: cols, spacing: 7) {
+                M3MenuTrigger(
+                    title: "Time Feel",
+                    options: {
+                        TimeFeelMode.allCases.map { mode in
+                            M3MenuOption(title: timeFeelFullName(mode), isSelected: s.timeFeel == mode) {
+                                vm.setTimeFeel(mode)
+                            }
+                        }
+                    }
+                ) {
+                    dropdownTile(prefix: "Time", value: s.timeFeel.rawValue, modified: s.timeFeel != .normal)
+                }
+
+                M3MenuTrigger(
+                    title: "Lead Hand",
+                    options: {
+                        LeadHandOverride.allCases.map { lead in
+                            M3MenuOption(title: lead.rawValue, isSelected: s.leadHand == lead) {
+                                vm.setLeadHand(lead)
+                            }
+                        }
+                    }
+                ) {
+                    dropdownTile(prefix: "Lead", value: s.leadHand.rawValue, modified: s.leadHand != .auto)
+                }
+
+                M3MenuTrigger(
+                    title: "Lead Rate",
+                    options: {
+                        HandSubdivisionOverride.allCases.map { rate in
+                            M3MenuOption(title: rate.rawValue, isSelected: s.handRate == rate) {
+                                vm.setHandRate(rate)
+                            }
+                        }
+                    }
+                ) {
+                    dropdownTile(prefix: "Rate", value: s.handRate.rawValue, modified: s.handRate != .auto)
+                }
+
+                M3MenuTrigger(
+                    title: "Fill Style",
+                    options: {
+                        FillCharacterOverride.allCases.map { ft in
+                            M3MenuOption(title: ft.rawValue, isSelected: s.fillType == ft) {
+                                vm.setFillType(ft)
+                            }
+                        }
+                    }
+                ) {
+                    dropdownTile(prefix: "Fill", value: s.fillType.rawValue, modified: s.fillType != .auto)
+                }
+
+                M3MenuTrigger(
+                    title: "Crash Placement",
+                    options: {
+                        CrashPlacementMode.allCases.map { cp in
+                            M3MenuOption(title: cp.rawValue, isSelected: s.crashPlacement == cp) {
+                                vm.setCrashPlacement(cp)
+                            }
+                        }
+                    }
+                ) {
+                    dropdownTile(prefix: "Crash", value: s.crashPlacement.rawValue, modified: s.crashPlacement != .auto)
+                }
+
+                Button {
+                    vm.toggleFlams()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: s.flamsEnabled ? "checkmark" : "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(s.flamsEnabled ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
+                        Text("Flams")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(s.flamsEnabled ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurfaceMuted)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 11)
+                    .frame(height: 34)
+                    .background(s.flamsEnabled ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainerHigh)
+                    .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusSmall))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background(DrumXYTheme.surfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
+    }
+
+    private func dropdownTile(prefix: String, value: String, modified: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(prefix)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundColor(modified ? DrumXYTheme.onPrimaryContainer.opacity(0.8) : DrumXYTheme.onSurfaceMuted)
+            Text(value)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(modified ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurface)
+                .lineLimit(1)
+            Spacer(minLength: 2)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(modified ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(modified ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
+        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusSmall))
+    }
+
+    private func timeFeelFullName(_ mode: TimeFeelMode) -> String {
+        switch mode {
+        case .halfTime: return "½× Half-Time"
+        case .normal: return "1× Normal"
+        case .doubleTime: return "2× Double-Time"
+        }
+    }
+
+    // MARK: - Column 2C: Kit Parts Mute / Solo Grid
+    private var partMuteCard: some View {
+        let activeCustoms = DrumPartID.customParts
+            .filter { vm.kitMap.config(for: $0).enabled && vm.kitMap.config(for: $0).customGroove != .off }
+        let groups: [(DrumPartGroup, String)] = [
+            (.kick, "Kick"),
+            (.snare, "Snare"),
+            (.hatOpen, "Open HH"),
+            (.hatClosed, "Closed HH"),
+            (.hatPedal, "Pedal HH"),
+            (.toms, "Toms"),
+            (.crash, "Crash"),
+            (.ride, "Ride")
+        ] + activeCustoms.map { ($0.group, vm.kitMap.config(for: $0).displayName) }
+
+        let cols = [
+            GridItem(.flexible(), spacing: 6),
+            GridItem(.flexible(), spacing: 6),
+            GridItem(.flexible(), spacing: 6),
+            GridItem(.flexible(), spacing: 6)
+        ]
+
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderLabel("Kit Parts", trailing: "Tap mute · Hold solo")
+
+            LazyVGrid(columns: cols, spacing: 6) {
+                ForEach(groups, id: \.0) { group, label in
+                    let muted = vm.activeSlot.mutedGroups.contains(group)
+                    let hitActive = isGroupHit(group)
+
+                    Button {
+                        vm.togglePartGroupMute(group)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(muted ? DrumXYTheme.onSurfaceMuted.opacity(0.4) : (hitActive ? DrumXYTheme.onPrimary : DrumXYTheme.primary))
+                                .frame(width: 6, height: 6)
+                            Text(label)
+                                .font(.system(size: 11.5, weight: muted ? .regular : .semibold))
+                                .foregroundColor(muted ? DrumXYTheme.onSurfaceMuted : (hitActive ? DrumXYTheme.onPrimary : DrumXYTheme.onSecondaryContainer))
+                                .strikethrough(muted, color: DrumXYTheme.onSurfaceMuted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 32)
+                        .background(muted ? DrumXYTheme.surfaceBar : (hitActive ? DrumXYTheme.primary : DrumXYTheme.secondaryContainer))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.35).onEnded { _ in
+                            vm.soloPartGroup(group)
+                        }
+                    )
+                }
+            }
+        }
+        .padding(14)
+        .background(DrumXYTheme.surfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
+    }
+
+    // MARK: - Column 3A: XY Performance Pad + Regenerate / Lock K/S / Reset
+    private var xyAndActionsCard: some View {
         let def = vm.currentPattern.defaultMacros
         let ksLocked = vm.activeSlot.kickSnareLocked
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 11) {
             SectionHeaderLabel("Performance", trailing: vm.currentPattern.name)
 
             XYPadView(
@@ -222,11 +488,10 @@ public struct DrummerView: View {
                 defaultY: def.xyIntensity,
                 onResetToDefault: { vm.resetXYToPatternDefault() }
             )
-            .frame(height: isWide ? 206 : 186)
+            .frame(height: isDashboardWide ? 216 : 192)
 
-            // Clean 3-action Material 3 toolbar: Regenerate · Lock K/S · Reset
+            // Primary Regenerate Pill + Variant Badge
             HStack(spacing: 8) {
-                // Regenerate Variant (Filled Tonal primary region action)
                 Button {
                     vm.regeneratePatternVariant()
                 } label: {
@@ -234,22 +499,21 @@ public struct DrummerView: View {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 12, weight: .semibold))
                         Text("Regenerate")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .semibold))
                         if vm.activeSlot.variantCounter > 0 {
                             Text("v\(vm.activeSlot.variantCounter)")
-                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                .foregroundColor(DrumXYTheme.primary)
+                                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                                .foregroundColor(DrumXYTheme.onPrimaryContainer)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(DrumXYTheme.primaryContainer.opacity(0.75))
+                                .background(DrumXYTheme.primaryContainer)
                                 .clipShape(Capsule())
                         }
                     }
-                    .foregroundColor(DrumXYTheme.onSecondaryContainer)
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
+                    .foregroundColor(DrumXYTheme.onPrimary)
                     .frame(maxWidth: .infinity)
-                    .background(DrumXYTheme.secondaryContainer)
+                    .frame(height: 36)
+                    .background(DrumXYTheme.primary)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -259,17 +523,19 @@ public struct DrummerView: View {
                         vm.clearPatternVariant()
                     } label: {
                         Image(systemName: "arrow.uturn.backward")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(DrumXYTheme.onSurfaceVariant)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 36, height: 36)
                             .background(DrumXYTheme.surfaceContainerHigh)
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Restore Original Pattern")
                 }
+            }
 
-                // v1.5.0 One-Tap Lock K/S Groove Hybridizer
+            // Secondary row: Lock K/S Hybridizer + Reset All to Pattern Default
+            HStack(spacing: 8) {
                 Button {
                     vm.toggleKickSnareHybridLock()
                 } label: {
@@ -279,41 +545,38 @@ public struct DrummerView: View {
                         Text(ksLocked ? "K/S Locked" : "Lock K/S")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundColor(ksLocked ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurfaceVariant)
-                    .padding(.horizontal, 13)
+                    .foregroundColor(ksLocked ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurface)
+                    .frame(maxWidth: .infinity)
                     .frame(height: 34)
                     .background(ksLocked ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainerHigh)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
 
-                // Quiet Reset button
                 Button {
                     vm.resetAllMacrosToPatternDefault()
                 } label: {
                     Text("Reset")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(DrumXYTheme.onSurfaceVariant)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 16)
                         .frame(height: 34)
-                        .background(DrumXYTheme.surfaceContainer)
+                        .background(DrumXYTheme.surfaceContainerHigh)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
 
             if ksLocked, let source = vm.activeSlot.lockedKickSnareSourceName {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 10.5))
+                HStack(spacing: 5) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10))
                         .foregroundColor(DrumXYTheme.primary)
-                    Text("Locked Kick & Snare from \(source) — browse any drummer to layer grooves.")
-                        .font(.system(size: 11))
+                    Text("K/S from \(source)")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(DrumXYTheme.onSurfaceVariant)
                         .lineLimit(1)
-                    Spacer()
                 }
-                .padding(.top, 2)
             }
         }
         .padding(14)
@@ -321,13 +584,13 @@ public struct DrummerView: View {
         .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
     }
 
-    // MARK: - 5 Session Drummer Macro Controls (Double-Tap Reset)
-    private var macrosPanel: some View {
+    // MARK: - Column 3B: 5 Rotary Macros Card
+    private var macrosCard: some View {
         let def = vm.currentPattern.defaultMacros
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
             SectionHeaderLabel("Macros", trailing: "2× tap reset")
 
-            VStack(spacing: 18) {
+            VStack(spacing: 14) {
                 HStack(spacing: 6) {
                     RotaryKnobView(
                         title: "Humanize",
@@ -388,196 +651,7 @@ public struct DrummerView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.vertical, 6)
-
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(DrumXYTheme.surfaceContainerLow)
-        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
-    }
-
-    // MARK: - Consolidated Material 3 Groove & Fill Dropdown Chips (replaces 26-pill wall)
-    private var grooveAndFillPanel: some View {
-        let s = vm.activeSlot
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderLabel("Groove & Fill")
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    // Time Feel dropdown chip (instant 1-tap Material 3 menu)
-                    M3MenuTrigger(
-                        title: "Time Feel",
-                        options: {
-                            TimeFeelMode.allCases.map { mode in
-                                M3MenuOption(title: timeFeelFullName(mode), isSelected: s.timeFeel == mode) {
-                                    vm.setTimeFeel(mode)
-                                }
-                            }
-                        }
-                    ) {
-                        dropdownChip(prefix: "Time", value: s.timeFeel.rawValue, modified: s.timeFeel != .normal)
-                    }
-
-                    // Lead Hand dropdown chip
-                    M3MenuTrigger(
-                        title: "Lead Hand",
-                        options: {
-                            LeadHandOverride.allCases.map { lead in
-                                M3MenuOption(title: lead.rawValue, isSelected: s.leadHand == lead) {
-                                    vm.setLeadHand(lead)
-                                }
-                            }
-                        }
-                    ) {
-                        dropdownChip(prefix: "Lead", value: s.leadHand.rawValue, modified: s.leadHand != .auto)
-                    }
-
-                    // Hand Subdivision Rate dropdown chip
-                    M3MenuTrigger(
-                        title: "Lead Rate",
-                        options: {
-                            HandSubdivisionOverride.allCases.map { rate in
-                                M3MenuOption(title: rate.rawValue, isSelected: s.handRate == rate) {
-                                    vm.setHandRate(rate)
-                                }
-                            }
-                        }
-                    ) {
-                        dropdownChip(prefix: "Rate", value: s.handRate.rawValue, modified: s.handRate != .auto)
-                    }
-
-                    // Fill Style dropdown chip
-                    M3MenuTrigger(
-                        title: "Fill Style",
-                        options: {
-                            FillCharacterOverride.allCases.map { ft in
-                                M3MenuOption(title: ft.rawValue, isSelected: s.fillType == ft) {
-                                    vm.setFillType(ft)
-                                }
-                            }
-                        }
-                    ) {
-                        dropdownChip(prefix: "Fill", value: s.fillType.rawValue, modified: s.fillType != .auto)
-                    }
-
-                    // Crash Placement dropdown chip
-                    M3MenuTrigger(
-                        title: "Crash Placement",
-                        options: {
-                            CrashPlacementMode.allCases.map { cp in
-                                M3MenuOption(title: cp.rawValue, isSelected: s.crashPlacement == cp) {
-                                    vm.setCrashPlacement(cp)
-                                }
-                            }
-                        }
-                    ) {
-                        dropdownChip(prefix: "Crash", value: s.crashPlacement.rawValue, modified: s.crashPlacement != .auto)
-                    }
-
-                    // Snare Flams toggle chip
-                    Button {
-                        vm.toggleFlams()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: s.flamsEnabled ? "checkmark" : "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(s.flamsEnabled ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
-                            Text("Flams")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(s.flamsEnabled ? DrumXYTheme.onSecondaryContainer : DrumXYTheme.onSurfaceMuted)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 32)
-                        .background(s.flamsEnabled ? DrumXYTheme.secondaryContainer : DrumXYTheme.surfaceContainer)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(14)
-        .background(DrumXYTheme.surfaceContainerLow)
-        .clipShape(RoundedRectangle(cornerRadius: DrumXYTheme.radiusLarge))
-    }
-
-    private func dropdownChip(prefix: String, value: String, modified: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(prefix)
-                .font(.system(size: 11.5, weight: .regular))
-                .foregroundColor(modified ? DrumXYTheme.onPrimaryContainer.opacity(0.8) : DrumXYTheme.onSurfaceMuted)
-            Text(value)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(modified ? DrumXYTheme.onPrimaryContainer : DrumXYTheme.onSurface)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(modified ? DrumXYTheme.primary : DrumXYTheme.onSurfaceMuted)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .background(modified ? DrumXYTheme.primaryContainer : DrumXYTheme.surfaceContainer)
-        .clipShape(Capsule())
-    }
-
-    private func timeFeelFullName(_ mode: TimeFeelMode) -> String {
-        switch mode {
-        case .halfTime: return "½× Half-Time"
-        case .normal: return "1× Normal"
-        case .doubleTime: return "2× Double-Time"
-        }
-    }
-
-    // MARK: - Requirement 6: Per-Part Enable/Disable Toggles (Clean Material 3 Filter Chips)
-    private var partMuteStripPanel: some View {
-        let activeCustoms = DrumPartID.customParts
-            .filter { vm.kitMap.config(for: $0).enabled && vm.kitMap.config(for: $0).customGroove != .off }
-        let groups: [(DrumPartGroup, String)] = [
-            (.kick, "Kick"),
-            (.snare, "Snare"),
-            (.hatOpen, "Open HH"),
-            (.hatClosed, "Closed HH"),
-            (.hatPedal, "Pedal HH"),
-            (.toms, "Toms"),
-            (.crash, "Crash"),
-            (.ride, "Ride")
-        ] + activeCustoms.map { ($0.group, vm.kitMap.config(for: $0).displayName) }
-
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderLabel("Kit Parts", trailing: "Tap mute · Hold solo")
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    ForEach(groups, id: \.0) { group, label in
-                        let muted = vm.activeSlot.mutedGroups.contains(group)
-                        let hitActive = isGroupHit(group)
-
-                        Button {
-                            vm.togglePartGroupMute(group)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(muted ? DrumXYTheme.onSurfaceMuted.opacity(0.35) : (hitActive ? Color.white : DrumXYTheme.primary))
-                                    .frame(width: 6, height: 6)
-                                Text(label)
-                                    .font(.system(size: 12, weight: muted ? .regular : .medium))
-                                    .foregroundColor(muted ? DrumXYTheme.onSurfaceMuted : DrumXYTheme.onSecondaryContainer)
-                                    .strikethrough(muted, color: DrumXYTheme.onSurfaceMuted)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .background(muted ? DrumXYTheme.surfaceBar : (hitActive ? DrumXYTheme.primaryContainer : DrumXYTheme.secondaryContainer))
-                            .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .simultaneousGesture(
-                            LongPressGesture(minimumDuration: 0.35).onEnded { _ in
-                                vm.soloPartGroup(group)
-                            }
-                        )
-                    }
-                }
-            }
+            .padding(.vertical, 4)
         }
         .padding(14)
         .background(DrumXYTheme.surfaceContainerLow)
@@ -591,5 +665,39 @@ public struct DrummerView: View {
             if (mask & (1 << part.partIndex)) != 0 { return true }
         }
         return false
+    }
+}
+
+/// Compact 16-step rhythm silhouette inside each pattern dashboard tile (Snare top row, Kick bottom row).
+private struct PatternSilhouetteBar: View {
+    let pattern: DrumPatternDefinition
+    let selected: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let cols = 16
+            let colW = size.width / CGFloat(cols)
+            let dotW = max(2.0, colW - 2.0)
+            let rowH = (size.height - 2.0) * 0.5
+
+            for i in 0..<cols {
+                let x = CGFloat(i) * colW + (colW - dotW) * 0.5
+                let sLvl = i < pattern.snareSteps.count ? pattern.snareSteps[i] : 0
+                let kLvl = i < pattern.kickSteps.count ? pattern.kickSteps[i] : 0
+
+                if sLvl > 0 {
+                    let c = selected
+                        ? DrumXYTheme.primary.opacity(sLvl == 1 ? 0.5 : 1.0)
+                        : DrumXYTheme.primary.opacity(sLvl == 1 ? 0.4 : 0.9)
+                    ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: dotW, height: rowH), cornerRadius: 1.5), with: .color(c))
+                }
+                if kLvl > 0 {
+                    let c = selected
+                        ? DrumXYTheme.onPrimaryContainer.opacity(kLvl == 1 ? 0.5 : 1.0)
+                        : DrumXYTheme.accentViolet.opacity(kLvl == 1 ? 0.45 : 0.95)
+                    ctx.fill(Path(roundedRect: CGRect(x: x, y: rowH + 2.0, width: dotW, height: rowH), cornerRadius: 1.5), with: .color(c))
+                }
+            }
+        }
     }
 }

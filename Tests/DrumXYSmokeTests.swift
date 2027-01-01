@@ -125,19 +125,42 @@ final class DrumXYSmokeTests: XCTestCase {
             XCTAssertGreaterThan(pRes.events.count, 20)
         }
 
-        // 7. v1.6.0 Refined 4/8-Bar Musical Phrasing: subtle Bars 5-8 lift without breaking groove character
+        // 7. v1.7.0 Correlated Human Performance & Subtle 8-Bar Breath Arc (Bar 8 lifts gently above settled Bar 2)
         var phraseSlot = PatternSlotState.defaultTwentySlots()[1]
         phraseSlot.macros.humanize = 0.0
         phraseSlot.macros.fillAmount = 0.0
         phraseSlot.macros.xyIntensity = 0.55
         let phrase8 = PatternGenerator.compilePattern(slot: phraseSlot, kitMap: kit, bars: 8, tempo: 120.0)
-        let firstHalfVels = phrase8.events.filter { $0.beatPosition < 8.0 }.map { Double($0.velocity) }
-        let secondHalfVels = phrase8.events.filter { $0.beatPosition >= 16.0 && $0.beatPosition < 32.0 }.map { Double($0.velocity) }
-        let avgFirst = firstHalfVels.reduce(0, +) / Double(max(1, firstHalfVels.count))
-        let avgSecond = secondHalfVels.reduce(0, +) / Double(max(1, secondHalfVels.count))
-        XCTAssertGreaterThan(avgSecond, avgFirst + 1.0, "8-bar phrasing should lift dynamically in Bars 5-8")
+        let bar2Vels = phrase8.events.filter { $0.beatPosition >= 4.0 && $0.beatPosition < 8.0 }.map { Double($0.velocity) }
+        let bar8Vels = phrase8.events.filter { $0.beatPosition >= 28.0 && $0.beatPosition < 32.0 }.map { Double($0.velocity) }
+        let avgBar2 = bar2Vels.reduce(0, +) / Double(max(1, bar2Vels.count))
+        let avgBar8 = bar8Vels.reduce(0, +) / Double(max(1, bar8Vels.count))
+        XCTAssertGreaterThan(avgBar8, avgBar2 + 2.0, "8-bar human breath arc should lift Bar 8 subtly above Bar 2")
 
         song.isEnabled = false
+    }
+
+    @MainActor
+    func testResetAndPatternSwitchClearUnlockedCustomKickSnare() {
+        let vm = DrumXYViewModel(audioUnit: nil)
+        vm.setCustomKickStep(0, level: 3)
+        vm.setCustomSnareStep(4, level: 3)
+        XCTAssertTrue(vm.activeSlot.customKS.kickEnabled)
+        XCTAssertTrue(vm.activeSlot.customKS.snareEnabled)
+
+        // Reset must clear custom K/S so the drummer's pattern plays again
+        vm.resetAllMacrosToPatternDefault()
+        XCTAssertFalse(vm.activeSlot.customKS.kickEnabled)
+        XCTAssertFalse(vm.activeSlot.customKS.snareEnabled)
+        XCTAssertFalse(vm.activeSlot.kickSnareLocked)
+
+        // Drawing custom K/S without Lock K/S and picking a new pattern clears custom K/S
+        vm.setCustomKickStep(2, level: 3)
+        XCTAssertTrue(vm.activeSlot.customKS.kickEnabled)
+        let otherPattern = vm.availableGenrePatterns[2]
+        vm.selectPattern(otherPattern)
+        XCTAssertFalse(vm.activeSlot.customKS.kickEnabled)
+        XCTAssertFalse(vm.activeSlot.customKS.snareEnabled)
     }
 
     @MainActor
