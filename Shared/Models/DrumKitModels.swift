@@ -185,18 +185,33 @@ public enum DrumPartGroup: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// Rhythmic role for the 5 user-assignable free custom slots (conga, tambourine, cowbell, clap, shaker, etc.).
+/// Rhythmic role for the 5 user-assignable free custom slots (conga, tambourine, cowbell, clap, shaker, sub-kick, etc.).
 public enum CustomPartGrooveMode: String, CaseIterable, Codable, Identifiable {
     case off = "Off"
     case quarter = "1/4 Pulse"
     case eighth = "1/8 Drive"
     case sixteenth = "1/16 Shaker"
     case backbeat = "Backbeat"
+    case backbeatPush = "Backbeat + &4"
     case offbeat = "Offbeat"
     case syncopated = "Perc Groove"
+    case latinClave = "Latin / Afro"
+    case kickLayer = "Kick Layer"
+    case snareLayer = "Snare Layer"
     case downbeat = "Bar 1 Hit"
+    case everyBar1 = "Every Bar 1"
+    case fillAccent = "Fill Accent"
 
     public var id: String { rawValue }
+}
+
+/// Smart routing category recognized ONLY by the 3 Percussion drummers when a custom slot is enabled with groove == .off.
+public enum SmartPercussionRole: String, Equatable {
+    case lowDrum       // Taiko, Odaiko, Bodhrán, Surdo, Frame low, Doum
+    case handDrum      // Darbuka, Doumbek, Conga, Bongo, Djembe, Tabla, Cajon, Shime
+    case shimmer       // Shaker, Riq, Tambourine, Cabasa, Maraca, Zill, Chime
+    case woodClap      // Clap, Woodblock, Clave, Rim, Hyoshigi, Castanet, Stick
+    case gongBell      // Gong, Bell, Cowbell, Agogo, Cymbal, Splash
 }
 
 public struct KitPartConfig: Codable, Equatable, Identifiable {
@@ -213,6 +228,22 @@ public struct KitPartConfig: Codable, Equatable, Identifiable {
     public var displayName: String {
         let trimmed = customName.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? part.defaultName : trimmed
+    }
+
+    public var smartPercussionRole: SmartPercussionRole? {
+        let lower = displayName.lowercased()
+        if lower.contains("shaker") || lower.contains("riq") || lower.contains("tamb") || lower.contains("cabasa") || lower.contains("maraca") || lower.contains("zill") || lower.contains("chime") {
+            return .shimmer
+        } else if lower.contains("gong") || lower.contains("bell") || lower.contains("agogo") || lower.contains("cymbal") || lower.contains("splash") {
+            return .gongBell
+        } else if lower.contains("clap") || lower.contains("wood") || lower.contains("clave") || lower.contains("rim") || lower.contains("hyoshigi") || lower.contains("castanet") || lower.contains("stick") {
+            return .woodClap
+        } else if lower.contains("taiko") || lower.contains("odaiko") || lower.contains("bodhran") || lower.contains("bodhrán") || lower.contains("surdo") || lower.contains("bass") || lower.contains("doum") || lower.contains("low") || lower.contains("frame") {
+            return .lowDrum
+        } else if lower.contains("darbuka") || lower.contains("doumbek") || lower.contains("conga") || lower.contains("bongo") || lower.contains("djembe") || lower.contains("tabla") || lower.contains("cajon") || lower.contains("shime") || lower.contains("perc") {
+            return .handDrum
+        }
+        return nil
     }
 
     public init(part: DrumPartID,
@@ -360,9 +391,47 @@ public struct KitMap: Codable, Equatable, Identifiable {
         return map
     }
 
+    public static func oneShotPercussion() -> KitMap {
+        var map = oneShotDefault()
+        map.name = "OneShot World Percussion"
+        for idx in map.parts.indices {
+            switch map.parts[idx].part {
+            case .custom1:
+                map.parts[idx].customName = "Darbuka / Conga"
+                map.parts[idx].midiNote = 63
+                map.parts[idx].enabled = true
+                map.parts[idx].customGroove = .off // Driven smartly by Percussion drummers
+            case .custom2:
+                map.parts[idx].customName = "Shaker / Riq"
+                map.parts[idx].midiNote = 70
+                map.parts[idx].enabled = true
+                map.parts[idx].customGroove = .off
+            case .custom3:
+                map.parts[idx].customName = "Clap / Woodblock"
+                map.parts[idx].midiNote = 76
+                map.parts[idx].enabled = true
+                map.parts[idx].customGroove = .off
+            case .custom4:
+                map.parts[idx].customName = "Taiko / Bodhrán"
+                map.parts[idx].midiNote = 64
+                map.parts[idx].enabled = true
+                map.parts[idx].customGroove = .off
+            case .custom5:
+                map.parts[idx].customName = "Gong / Bell"
+                map.parts[idx].midiNote = 56
+                map.parts[idx].enabled = true
+                map.parts[idx].customGroove = .off
+            default:
+                break
+            }
+        }
+        return map
+    }
+
     public static let factoryKitMaps: [KitMap] = [
         oneShotDefault(),
         oneShotHeavyKit(),
-        oneShotElectronic()
+        oneShotElectronic(),
+        oneShotPercussion()
     ]
 }

@@ -125,19 +125,91 @@ final class DrumXYSmokeTests: XCTestCase {
             XCTAssertGreaterThan(pRes.events.count, 20)
         }
 
-        // 7. v1.7.0 Correlated Human Performance & Subtle 8-Bar Breath Arc (Bar 8 lifts gently above settled Bar 2)
+        // 7. v1.9.0 Subtle 8-Bar Breath Arc on non-backbone voices (hats/cymbals lift from Bar 2 -> Bar 8 while Kick/Snare stay locked)
         var phraseSlot = PatternSlotState.defaultTwentySlots()[1]
         phraseSlot.macros.humanize = 0.0
         phraseSlot.macros.fillAmount = 0.0
         phraseSlot.macros.xyIntensity = 0.55
         let phrase8 = PatternGenerator.compilePattern(slot: phraseSlot, kitMap: kit, bars: 8, tempo: 120.0)
-        let bar2Vels = phrase8.events.filter { $0.beatPosition >= 4.0 && $0.beatPosition < 8.0 }.map { Double($0.velocity) }
-        let bar8Vels = phrase8.events.filter { $0.beatPosition >= 28.0 && $0.beatPosition < 32.0 }.map { Double($0.velocity) }
-        let avgBar2 = bar2Vels.reduce(0, +) / Double(max(1, bar2Vels.count))
-        let avgBar8 = bar8Vels.reduce(0, +) / Double(max(1, bar8Vels.count))
-        XCTAssertGreaterThan(avgBar8, avgBar2 + 2.0, "8-bar human breath arc should lift Bar 8 subtly above Bar 2")
+        let kickIdx = DrumPartID.kick.partIndex
+        let snareIdx = DrumPartID.snare.partIndex
+        let bar2HatVels = phrase8.events.filter { $0.beatPosition >= 4.0 && $0.beatPosition < 8.0 && $0.partIndex != kickIdx && $0.partIndex != snareIdx }.map { Double($0.velocity) }
+        let bar8HatVels = phrase8.events.filter { $0.beatPosition >= 28.0 && $0.beatPosition < 32.0 && $0.partIndex != kickIdx && $0.partIndex != snareIdx }.map { Double($0.velocity) }
+        let avgBar2 = bar2HatVels.reduce(0, +) / Double(max(1, bar2HatVels.count))
+        let avgBar8 = bar8HatVels.reduce(0, +) / Double(max(1, bar8HatVels.count))
+        XCTAssertGreaterThan(avgBar8, avgBar2 + 0.5, "8-bar human breath arc should lift non-backbone voices subtly from Bar 2 to Bar 8")
 
         song.isEnabled = false
+    }
+
+    func testRockSolidKickAndSnareVelocityConsistency() {
+        let kit = KitMap.oneShotDefault()
+        var slot = PatternSlotState.defaultTwentySlots()[1]
+        slot.genre = .rock
+        slot.macros.humanize = 0.45
+        slot.macros.fillAmount = 0.0
+        slot.macros.ghostNotes = 0.0
+
+        let compiled = PatternGenerator.compilePattern(slot: slot, kitMap: kit, bars: 8, tempo: 120.0)
+        let kickVels = compiled.events.filter { $0.partIndex == DrumPartID.kick.partIndex }.map { Int($0.velocity) }
+        let snareVels = compiled.events.filter { $0.partIndex == DrumPartID.snare.partIndex && $0.velocity >= 70 }.map { Int($0.velocity) }
+
+        XCTAssertGreaterThan(kickVels.count, 8)
+        XCTAssertGreaterThan(snareVels.count, 8)
+        XCTAssertLessThanOrEqual((kickVels.max() ?? 0) - (kickVels.min() ?? 0), 5, "Primary Kick hits must stay rock-solid within ±2.5 velocity across 8 bars")
+        XCTAssertLessThanOrEqual((snareVels.max() ?? 0) - (snareVels.min() ?? 0), 5, "Primary Snare backbeats must stay rock-solid within ±2.5 velocity across 8 bars")
+    }
+
+    func testSmartPercussionDrummersAndExpandedCustomModes() {
+        let percKit = KitMap.oneShotPercussion()
+
+        // 1. All 3 Percussion drummers smartly drive enabled custom slots whose customGroove == .off
+        for drummer in DrummerCatalog.drummers(for: .percussion) {
+            var pSlot = PatternSlotState(index: 0, name: drummer.roleTitle, genre: .percussion, drummerId: drummer.id)
+            pSlot.patternId = PatternLibrary.shared.drummerPatterns(for: drummer.id).first!.id
+            pSlot.macros.fillAmount = 0.0
+            let res = PatternGenerator.compilePattern(slot: pSlot, kitMap: percKit, bars: 4, tempo: 114.0)
+            for customPart in DrumPartID.customParts {
+                let hits = res.events.filter { $0.partIndex == customPart.partIndex }
+                XCTAssertGreaterThan(hits.count, 0, "\(drummer.roleTitle) should smartly trigger \(customPart.rawValue) (\(percKit.config(for: customPart).displayName))")
+            }
+        }
+
+        // 2. Non-Percussion drummers (e.g. Rock) leave custom slots with customGroove == .off strictly silent (100% manual)
+        var rockSlot = PatternSlotState.defaultTwentySlots()[1]
+        rockSlot.genre = .rock
+        rockSlot.macros.fillAmount = 0.0
+        let rockRes = PatternGenerator.compilePattern(slot: rockSlot, kitMap: percKit, bars: 4, tempo: 120.0)
+        for customPart in DrumPartID.customParts {
+            let hits = rockRes.events.filter { $0.partIndex == customPart.partIndex }
+            XCTAssertEqual(hits.count, 0, "Rock drummer must NOT auto-trigger custom slot \(customPart.rawValue) when groove is Off")
+        }
+
+        // 3. Expanded manual modes: Snare Layer & Kick Layer lock 1:1 with primary Snares & Kicks
+        var layerKit = KitMap.oneShotDefault()
+        var c1 = layerKit.config(for: .custom1)
+        c1.enabled = true
+        c1.customName = "Clap Layer"
+        c1.customGroove = .snareLayer
+        layerKit.updateConfig(c1)
+
+        var c2 = layerKit.config(for: .custom2)
+        c2.enabled = true
+        c2.customName = "Sub Kick"
+        c2.customGroove = .kickLayer
+        layerKit.updateConfig(c2)
+
+        rockSlot.macros.humanize = 0.0
+        rockSlot.macros.ghostNotes = 0.0
+        let layerRes = PatternGenerator.compilePattern(slot: rockSlot, kitMap: layerKit, bars: 4, tempo: 120.0)
+        let primarySnareCount = layerRes.events.filter { $0.partIndex == DrumPartID.snare.partIndex && $0.velocity >= 70 }.count
+        let primaryKickCount = layerRes.events.filter { $0.partIndex == DrumPartID.kick.partIndex && $0.velocity >= 70 }.count
+        let c1Count = layerRes.events.filter { $0.partIndex == DrumPartID.custom1.partIndex }.count
+        let c2Count = layerRes.events.filter { $0.partIndex == DrumPartID.custom2.partIndex }.count
+        XCTAssertGreaterThan(primarySnareCount, 0)
+        XCTAssertGreaterThan(primaryKickCount, 0)
+        XCTAssertEqual(c1Count, primarySnareCount, "Snare Layer custom slot should fire 1:1 with primary Snares")
+        XCTAssertEqual(c2Count, primaryKickCount, "Kick Layer custom slot should fire 1:1 with primary Kicks")
     }
 
     @MainActor

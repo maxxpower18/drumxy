@@ -204,6 +204,7 @@ public enum PatternGenerator {
                 fillTypeOverride: nil,
                 complexityBoost: phrase.complexityBoost,
                 intensityBoost: phrase.intensityBoost,
+                isSongCrescendo: false,
                 crescendoHatLift: phrase.hatPickupLift,
                 phrasePickupStep14: phrase.pickupOpenHatOnBeat4And,
                 forceDownbeatCrash: false,
@@ -448,6 +449,7 @@ public enum PatternGenerator {
                     fillTypeOverride: fillTypeOverride,
                     complexityBoost: complexityBoost,
                     intensityBoost: intensityBoost,
+                    isSongCrescendo: block.crescendo,
                     crescendoHatLift: crescendoHatLift,
                     phrasePickupStep14: phrasePickupStep14,
                     forceDownbeatCrash: forceCrash,
@@ -787,6 +789,7 @@ public enum PatternGenerator {
                                     fillTypeOverride: FillCharacterOverride?,
                                     complexityBoost: Double,
                                     intensityBoost: Double,
+                                    isSongCrescendo: Bool = false,
                                     crescendoHatLift: Bool,
                                     phrasePickupStep14: Bool = false,
                                     forceDownbeatCrash: Bool,
@@ -823,7 +826,6 @@ public enum PatternGenerator {
         let electronicScale = isElectronic ? 0.32 : 1.0
 
         // Acoustic limb trackers for realistic consecutive-hit attenuation & anti-machine-gunning
-        var lastKickBeat = -9.0
         var lastSnareBeat = -9.0
         var lastHandBeat = -9.0
         var lastVelocityByPart = Array(repeating: -1, count: DrumPartID.allCases.count)
@@ -840,6 +842,7 @@ public enum PatternGenerator {
                        stepInBar: Double,
                        rawVelocity: Int,
                        isGhostTap: Bool = false,
+                       isPrimaryBackbone: Bool = false,
                        durationBeats: Double = 0.14,
                        applySwing: Bool = true,
                        addFlamGrace: Bool = false,
@@ -868,43 +871,48 @@ public enum PatternGenerator {
                 }
             }()
 
-            // 1. Acoustic velocity physics (asymmetric Y compression + tanh soft ceiling + rapid-stroke fatigue + 1/f flow)
+            // 1. Acoustic velocity physics:
+            // Primary Kick & Snare backbone hits stay ROCK SOLID for pop/rock/synthpop/metal OneShot2 multi-sample consistency
+            // (zero 1/f drift, zero 8-bar swell drift, zero Beat-4/double-kick drop; strictly <= ±1–2 MIDI round-robin micro-variance).
             var normVel = max(0.08, min(1.18, Double(rawVelocity) / 127.0))
 
-            // Consecutive stroke physics per limb
-            if part == .kick {
-                let gapSec = (absBeat - lastKickBeat) * (60.0 / max(40.0, tempo))
-                if gapSec > 0.005 && gapSec < 0.115 { normVel *= 0.93 } // Real foot rebound fatigue on fast doubles
-                if abs(stepInBar) < 0.05 { normVel *= 1.03 }            // Grounded downbeat kick
-                lastKickBeat = absBeat
+            if !isPrimaryBackbone {
+                if part == .snare {
+                    if isGhostTap && (absBeat - lastSnareBeat) < 0.28 { normVel *= 0.88 } // Ghost rebound after backbeat
+                    lastSnareBeat = absBeat
+                } else if part == .hatClosed || part == .hatOpen || part == .ride {
+                    if (absBeat - lastHandBeat) > 0.01 && (absBeat - lastHandBeat) < 0.27 { normVel *= 0.95 }
+                    lastHandBeat = absBeat
+                }
             } else if part == .snare {
-                let gapSec = (absBeat - lastSnareBeat) * (60.0 / max(40.0, tempo))
-                if isGhostTap && (absBeat - lastSnareBeat) < 0.28 { normVel *= 0.88 } // Ghost rebound after backbeat
-                else if !isGhostTap && gapSec > 0.005 && gapSec < 0.13 { normVel *= 0.93 }
-                if !isGhostTap && stepInBar >= 11.5 && stepInBar <= 12.5 { normVel *= 1.018 } // Beat 4 sits subtly above Beat 2
                 lastSnareBeat = absBeat
-            } else if part == .hatClosed || part == .hatOpen || part == .ride {
-                if (absBeat - lastHandBeat) > 0.01 && (absBeat - lastHandBeat) < 0.27 { normVel *= 0.95 }
-                lastHandBeat = absBeat
             }
 
-            // Asymmetric XY Intensity scaling: quiet playing pulls accents down more than ghosts; loud lifts cleanly with soft tanh ceiling
+            // Use base XY Intensity (m.xyIntensity) on rock-solid primary Kick/Snare unless Song Mode Build/Crescendo is active!
+            let effectiveY = (isPrimaryBackbone && !isSongCrescendo) ? m.xyIntensity : y
+
+            // Asymmetric XY Intensity scaling: quiet playing pulls accents down smoothly; loud lifts cleanly with soft tanh ceiling
             let weight = max(0.0, min(1.0, (normVel - 0.26) / 0.62))
-            if y <= 0.62 {
+            if effectiveY <= 0.62 {
                 let lowScale = 0.74 - 0.30 * weight
-                normVel *= lowScale + (1.0 - lowScale) * pow(y / 0.62, 0.92)
+                normVel *= lowScale + (1.0 - lowScale) * pow(effectiveY / 0.62, 0.92)
             } else {
                 let hiScale = isGhostTap ? 1.07 : (1.24 - 0.09 * weight)
-                normVel *= 1.0 + (hiScale - 1.0) * ((y - 0.62) / 0.38)
+                normVel *= 1.0 + (hiScale - 1.0) * ((effectiveY - 0.62) / 0.38)
             }
 
-            // Correlated 1/f flow + Gaussian micro-velocity variance
+            // Velocity humanization: rock-solid ±1..2 MIDI on primary Kick & Snare; full expressive 1/f flow on hats/toms/ghosts
             let gv = humanizeRng.nextGaussian()
             if humanizeAmt > 0.001 {
-                let spread = isGhostTap ? 0.095 : 0.036
-                let flowV = 0.024 * grooveFlow.sample(channel: 4, beat: absBeat)
-                    + 0.018 * grooveFlow.sample(channel: 4 + limb, beat: absBeat)
-                normVel *= 1.0 + humanizeAmt * electronicScale * (spread * gv + flowV)
+                if isPrimaryBackbone {
+                    // Tight ±0.9% micro-variance keeps OneShot2 locked inside the exact same punch velocity layer
+                    normVel *= 1.0 + humanizeAmt * electronicScale * (0.009 * gv)
+                } else {
+                    let spread = isGhostTap ? 0.095 : 0.036
+                    let flowV = 0.024 * grooveFlow.sample(channel: 4, beat: absBeat)
+                        + 0.018 * grooveFlow.sample(channel: 4 + limb, beat: absBeat)
+                    normVel *= 1.0 + humanizeAmt * electronicScale * (spread * gv + flowV)
+                }
             }
 
             // Soft tanh ceiling above 0.84 preserves dynamic headroom instead of clipping flat at 127
@@ -914,7 +922,7 @@ public enum PatternGenerator {
 
             var clampedRawVel = max(1, min(127, Int((max(0.05, min(1.0, normVel)) * 127.0).rounded())))
 
-            // Anti-machine-gun: avoid identical consecutive velocities on acoustic voices
+            // Anti-machine-gun: ±1 velocity nudge so OneShot2 round-robins stay fresh without crossing velocity layers
             let pIdx = Int(part.partIndex)
             if humanizeAmt > 0.05 && !isElectronic && clampedRawVel == lastVelocityByPart[pIdx] && clampedRawVel > 4 {
                 clampedRawVel += (gv >= 0 && clampedRawVel < 126) ? 1 : -1
@@ -924,21 +932,20 @@ public enum PatternGenerator {
             // 2. Correlated "One Body, One Clock" timing drift + per-limb pocket seating
             if humanizeAmt > 0.001 {
                 let gt = humanizeRng.nextGaussian()
-                // Subtle natural per-limb pocket seating (kick anchors, snare sits a hair laid-back on acoustic kits)
                 let limbPocketMs: Double = {
                     if isElectronic { return 0.0 }
                     switch part {
-                    case .kick: return drummer.traits.timingBiasMs * 0.25
-                    case .snare: return drummer.traits.timingBiasMs * 0.85 + (isGhostTap ? 1.8 : 0.0)
+                    case .kick: return drummer.traits.timingBiasMs * 0.20
+                    case .snare: return drummer.traits.timingBiasMs * 0.70 + (isGhostTap ? 1.8 : 0.0)
                     default: return drummer.traits.timingBiasMs * 0.45
                     }
                 }()
-                let looseMs = (4.8 * humanizeAmt) * electronicScale * tempoScale
+                let looseMs = (isPrimaryBackbone ? 3.4 : 4.8) * humanizeAmt * electronicScale * tempoScale
                 let bodyDrift = grooveFlow.sample(channel: 0, beat: absBeat)
                 let limbDrift = grooveFlow.sample(channel: limb, beat: absBeat)
                 let msShift = limbPocketMs * (0.45 + 0.55 * humanizeAmt) * tempoScale
-                    + looseMs * (0.85 * bodyDrift + 0.26 * limbDrift + 0.32 * gt)
-                let clampedMs = max(-34.0, min(34.0, msShift))
+                    + looseMs * (0.85 * bodyDrift + 0.24 * limbDrift + 0.28 * gt)
+                let clampedMs = max(-30.0, min(30.0, msShift))
                 beatOffset += clampedMs * beatsPerMs
             }
 
@@ -1013,9 +1020,21 @@ public enum PatternGenerator {
                 kickLevel = 0
             }
 
+            // Rock-solid backbone scale: primary Kick & Snare stay locked at 1.0 unless Song Mode Build/Crescendo is active!
+            let backboneVelScale = isSongCrescendo ? velScale : 1.0
+
             if kickLevel > 0 {
-                let baseVel: Int = (kickLevel == 3) ? 116 : (kickLevel == 2 ? 92 : 62)
-                appendHit(part: .kick, stepInBar: Double(stepInBar), rawVelocity: Int(Double(baseVel) * velScale), recordStepIndex: stepInBar)
+                let isPrimaryKick = (kickLevel >= 2)
+                let baseVel: Int
+                if kickLevel == 3 { baseVel = 116 }
+                else if kickLevel == 2 { baseVel = slot.customKS.kickEnabled ? 96 : 114 }
+                else { baseVel = 68 }
+                appendHit(part: .kick,
+                          stepInBar: Double(stepInBar),
+                          rawVelocity: Int(Double(baseVel) * (isPrimaryKick ? backboneVelScale : velScale)),
+                          isGhostTap: kickLevel == 1,
+                          isPrimaryBackbone: isPrimaryKick,
+                          recordStepIndex: stepInBar)
             }
 
             // --- SNARE ---
@@ -1050,9 +1069,10 @@ public enum PatternGenerator {
             }
 
             if snareLevel > 0 {
+                let isPrimarySnare = (snareLevel >= 2)
                 let baseVel: Int
                 if snareLevel == 3 { baseVel = 114 }
-                else if snareLevel == 2 { baseVel = 88 }
+                else if snareLevel == 2 { baseVel = slot.customKS.snareEnabled ? 94 : 112 }
                 else { baseVel = Int(30.0 + ghostAmt * 32.0) }
                 // Tasteful natural snare flam on climactic backbeats in acoustic styles when intensity is high
                 let shouldFlam = (snareLevel == 3)
@@ -1062,8 +1082,9 @@ public enum PatternGenerator {
                     && (grooveRng.nextDouble() < 0.28)
                 appendHit(part: .snare,
                           stepInBar: Double(stepInBar),
-                          rawVelocity: Int(Double(baseVel) * velScale),
+                          rawVelocity: Int(Double(baseVel) * (isPrimarySnare ? backboneVelScale : velScale)),
                           isGhostTap: snareLevel == 1,
+                          isPrimaryBackbone: isPrimarySnare,
                           addFlamGrace: shouldFlam,
                           recordStepIndex: stepInBar)
             }
@@ -1143,12 +1164,42 @@ public enum PatternGenerator {
                 }
             }
 
-            // --- 5 FREE CUSTOM SLOTS (Conga, Tambourine, Cowbell, Clap, Shaker, etc.) ---
+            // --- 5 FREE CUSTOM SLOTS (Manual Producer Modes + Smart Percussion Drummer Routing ONLY in Percussion Genre) ---
             for customPart in DrumPartID.customParts where kitTable.isAudible(customPart) {
                 let cfg = kitTable.config(customPart)
-                if let vel = customGrooveVelocity(mode: cfg.customGroove, stepInBar: stepInBar, barIndex: barIndex) {
-                    let contour = handVelocityContour(stepInBar: stepInBar, isElectronic: isElectronic)
-                    appendHit(part: customPart, stepInBar: Double(stepInBar), rawVelocity: Int(Double(vel) * contour * velScale), recordStepIndex: stepInBar)
+                if cfg.customGroove != .off {
+                    // Explicit user-chosen function for this custom slot (100% manual & predictable)
+                    if let vel = customGrooveVelocity(
+                        mode: cfg.customGroove,
+                        stepInBar: stepInBar,
+                        barIndex: barIndex,
+                        kickLevel: kickLevel,
+                        snareLevel: snareLevel,
+                        fillStartStep: fillStartStep
+                    ) {
+                        let isBackboneLayer = (cfg.customGroove == .kickLayer || cfg.customGroove == .snareLayer)
+                        let contour = isBackboneLayer ? 1.0 : handVelocityContour(stepInBar: stepInBar, isElectronic: isElectronic)
+                        appendHit(part: customPart,
+                                  stepInBar: Double(stepInBar),
+                                  rawVelocity: Int(Double(vel) * contour * (isBackboneLayer ? backboneVelScale : velScale)),
+                                  isPrimaryBackbone: isBackboneLayer,
+                                  recordStepIndex: stepInBar)
+                    }
+                } else if pattern.genre == .percussion, let role = cfg.smartPercussionRole {
+                    // Smart Percussion Drummer routing ONLY when genre == .percussion and slot is enabled with groove == .off
+                    if let smartVel = smartPercussionVelocity(
+                        role: role,
+                        drummerIndex: drummer.indexInGenre,
+                        stepInBar: stepInBar,
+                        barIndex: barIndex,
+                        x: x
+                    ) {
+                        let contour = handVelocityContour(stepInBar: stepInBar, isElectronic: false)
+                        appendHit(part: customPart,
+                                  stepInBar: Double(stepInBar),
+                                  rawVelocity: Int(Double(smartVel) * contour * velScale),
+                                  recordStepIndex: stepInBar)
+                    }
                 }
             }
         }
@@ -1632,25 +1683,108 @@ public enum PatternGenerator {
         }
     }
 
-    // MARK: - Custom Percussion Slot Groove Generator
-    private static func customGrooveVelocity(mode: CustomPartGrooveMode, stepInBar: Int, barIndex: Int) -> Int? {
+    // MARK: - Smart Percussion Drummer Routing (ONLY active in Percussion genre for enabled custom slots with groove == .off)
+    private static func smartPercussionVelocity(role: SmartPercussionRole,
+                                                drummerIndex: Int,
+                                                stepInBar: Int,
+                                                barIndex: Int,
+                                                x: Double) -> Int? {
+        switch role {
+        case .lowDrum:
+            // Middle Eastern Doum / Folk Bodhrán pulse / Asian Odaiko thunder
+            switch drummerIndex {
+            case 0: // Middle Eastern (Maqsum/Baladi doum on 0, 6, and beat-3 pickup)
+                if stepInBar == 0 { return 112 }
+                if stepInBar == 6 { return 96 }
+                if stepInBar == 10 && x > 0.55 { return 84 }
+                return nil
+            case 1: // Folk (Bodhrán rolling 1 & 3 lilt)
+                if stepInBar == 0 || stepInBar == 8 { return 108 }
+                if (stepInBar == 6 || stepInBar == 14) && x > 0.42 { return 84 }
+                return nil
+            default: // Asian (Odaiko powerful downbeats + syncopated bar-2 lift)
+                if stepInBar == 0 || stepInBar == 8 { return 116 }
+                if barIndex % 2 == 1 && stepInBar == 10 { return 98 }
+                return nil
+            }
+
+        case .handDrum:
+            // Middle Eastern Darbuka tek-ka / Folk frame accents / Asian Shime-daiko interlock
+            switch drummerIndex {
+            case 0: // Darbuka Maqsum tek-ka pattern
+                switch stepInBar {
+                case 2, 10: return 96
+                case 4, 12: return 108
+                case 7, 14, 15: return x > 0.45 ? 74 : nil
+                default: return nil
+                }
+            case 1: // Folk lively hand-drum / cajon groove
+                switch stepInBar {
+                case 4, 12: return 102
+                case 3, 11: return x > 0.40 ? 78 : nil
+                case 6, 14: return x > 0.55 ? 84 : nil
+                default: return nil
+                }
+            default: // Asian Shime-daiko fast interlocking drive
+                if stepInBar % 2 == 0 { return (stepInBar % 4 == 0) ? 104 : 82 }
+                if x > 0.60 && (stepInBar == 7 || stepInBar == 15) { return 76 }
+                return nil
+            }
+
+        case .shimmer:
+            // Riq / Shaker / Tambourine continuous shimmer adapted to each world drummer
+            if drummerIndex == 2 {
+                // Asian: lighter offbeat shimmer so taiko dominates
+                return (stepInBar % 4 == 2) ? 84 : nil
+            }
+            if stepInBar % 2 == 0 { return (stepInBar % 4 == 0) ? 90 : 72 }
+            return (x > 0.48) ? 58 : nil
+
+        case .woodClap:
+            // Middle Eastern claps / Folk harvest claps / Asian Hyoshigi wood-clapper
+            switch drummerIndex {
+            case 0: return (stepInBar == 4 || stepInBar == 12 || (barIndex % 2 == 1 && stepInBar == 14)) ? 102 : nil
+            case 1: return (stepInBar == 4 || stepInBar == 12) ? 104 : nil
+            default: return (stepInBar == 0 || stepInBar == 6 || stepInBar == 12) ? 106 : nil
+            }
+
+        case .gongBell:
+            // Ceremonial Gong / Bell accent on Bar 1 (and Bar 3 beat 1 at higher complexity)
+            if stepInBar == 0 && (barIndex % 4 == 0 || (x > 0.65 && barIndex % 2 == 0)) {
+                return 108
+            }
+            return nil
+        }
+    }
+
+    // MARK: - Custom Percussion Slot Groove Generator (Manual Producer Functions)
+    private static func customGrooveVelocity(mode: CustomPartGrooveMode,
+                                             stepInBar: Int,
+                                             barIndex: Int,
+                                             kickLevel: Int,
+                                             snareLevel: Int,
+                                             fillStartStep: Int) -> Int? {
         switch mode {
         case .off:
             return nil
         case .quarter:
-            return (stepInBar % 4 == 0) ? 94 : nil
+            return (stepInBar % 4 == 0) ? 96 : nil
         case .eighth:
             if stepInBar % 4 == 0 { return 96 }
-            if stepInBar % 2 == 0 { return 72 }
+            if stepInBar % 2 == 0 { return 74 }
             return nil
         case .sixteenth:
-            if stepInBar % 4 == 0 { return 90 }
-            if stepInBar % 2 == 0 { return 70 }
-            return 52
+            if stepInBar % 4 == 0 { return 92 }
+            if stepInBar % 2 == 0 { return 72 }
+            return 54
         case .backbeat:
             return (stepInBar == 4 || stepInBar == 12) ? 108 : nil
+        case .backbeatPush:
+            if stepInBar == 4 || stepInBar == 12 { return 108 }
+            if barIndex % 2 == 1 && stepInBar == 14 { return 94 }
+            return nil
         case .offbeat:
-            return (stepInBar % 4 == 2) ? 92 : nil
+            return (stepInBar % 4 == 2) ? 94 : nil
         case .syncopated:
             switch stepInBar {
             case 0: return 92
@@ -1660,8 +1794,29 @@ public enum PatternGenerator {
             case 14: return 94
             default: return nil
             }
+        case .latinClave:
+            // Classic 3-2 clave / Afro-Cuban percussion pattern (steps 0, 3, 6, 10, 12)
+            switch stepInBar {
+            case 0: return 104
+            case 3: return 88
+            case 6: return 96
+            case 10: return 92
+            case 12: return 100
+            default: return nil
+            }
+        case .kickLayer:
+            guard kickLevel >= 2 else { return nil }
+            return (kickLevel == 3) ? 116 : 114
+        case .snareLayer:
+            guard snareLevel >= 2 else { return nil }
+            return (snareLevel == 3) ? 114 : 112
         case .downbeat:
-            return (barIndex % 2 == 0 && stepInBar == 0) ? 106 : nil
+            return (barIndex % 2 == 0 && stepInBar == 0) ? 108 : nil
+        case .everyBar1:
+            return (stepInBar == 0) ? 106 : nil
+        case .fillAccent:
+            let preFillStep = max(0, fillStartStep - 2)
+            return (fillStartStep < 16 && stepInBar == preFillStep) ? 106 : nil
         }
     }
 }

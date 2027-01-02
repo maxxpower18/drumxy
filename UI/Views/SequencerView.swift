@@ -36,9 +36,10 @@ public struct SequencerView: View {
             (.snare,     "Snare",     true),
             (.kick,      "Kick",      true)
         ]
+        let isPercGenre = (vm.activeSlot.genre == .percussion)
         for customPart in DrumPartID.customParts {
             let cfg = vm.kitMap.config(for: customPart)
-            if cfg.enabled && cfg.customGroove != .off {
+            if cfg.enabled && (cfg.customGroove != .off || (isPercGenre && cfg.smartPercussionRole != nil)) {
                 base.insert((customPart.group, cfg.displayName, false), at: 0)
             }
         }

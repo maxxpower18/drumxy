@@ -405,8 +405,11 @@ public struct DrummerView: View {
 
     // MARK: - Column 2C: Kit Parts Mute / Solo Grid
     private var partMuteCard: some View {
-        let activeCustoms = DrumPartID.customParts
-            .filter { vm.kitMap.config(for: $0).enabled && vm.kitMap.config(for: $0).customGroove != .off }
+        let isPercGenre = (vm.activeSlot.genre == .percussion)
+        let activeCustoms = DrumPartID.customParts.filter { part in
+            let cfg = vm.kitMap.config(for: part)
+            return cfg.enabled && (cfg.customGroove != .off || (isPercGenre && cfg.smartPercussionRole != nil))
+        }
         let groups: [(DrumPartGroup, String)] = [
             (.kick, "Kick"),
             (.snare, "Snare"),
